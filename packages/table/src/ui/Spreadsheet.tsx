@@ -109,6 +109,8 @@ import { composeFormulaNormalizer, type SpreadsheetFormulaEngine } from "./formu
 
 const DEFAULT_COLUMN_HEADER_HEIGHT = 31;
 /** Cells per frame slice for large pastes; keeps the viewport responsive while pasting. */
+/** Most rows one paste may add beyond the sheet's current end. */
+const MAX_PASTE_GROWTH_ROWS = 100_000;
 const PASTE_CHUNK_CELLS = 20_000;
 
 const DEFAULT_ROW_HEADER_WIDTH = 50;
@@ -1062,6 +1064,15 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // rows, since the source row that follows the data may be filtered away.
   const appendIndex = useMemo(() => (readOnly ? undefined : appendRowIndex(data, appendRow)), [appendRow, data, readOnly]);
   const appendEnabled = appendIndex !== undefined && appendRowEnabled(appendRow);
+  // A grid that offers the append row also grows to take a paste that is taller
+  // than the sheet (Excel behaviour); a sorted/filtered view cannot, as its
+  // display rows do not map to new source rows.
+  const pasteGrowsRows = !readOnly && !view && appendRowEnabled(appendRow);
+  const pasteRowLimit = pasteGrowsRows ? viewRowCount + MAX_PASTE_GROWTH_ROWS : viewRowCount;
+  const clampSelection = useCallback((next: GridSelection): GridSelection => ({
+    anchor: clampGridPoint(next.anchor, viewRowCount, columnCount),
+    focus: clampGridPoint(next.focus, viewRowCount, columnCount),
+  }), [columnCount, viewRowCount]);
   const appendDisplayIndex = appendEnabled && appendIndex !== undefined ? (view ? viewRowCount : appendIndex) : undefined;
   /** Source row the append row creates into: the row after the last populated one. */
   const appendSourceRow = appendIndex ?? 0;
@@ -2093,8 +2104,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       // live copy marquee pastes once (Excel). Non-editable cells keep the
       // older vertical movement.
       if (intent === "paste" && marquee) {
-        const pasted = pasteTsv(data, selection.focus, marquee.tsv, viewRowCount, columnCount, canEdit, keyFor);
-        const intended = beforeCellsChange ? pasteTargetChanges(data, selection.focus, parseTsv(marquee.tsv), viewRowCount, columnCount, keyFor) : undefined;
+        const pasted = pasteTsv(data, selection.focus, marquee.tsv, pasteRowLimit, columnCount, canEdit, keyFor);
+        const intended = beforeCellsChange ? pasteTargetChanges(data, selection.focus, parseTsv(marquee.tsv), pasteRowLimit, columnCount, keyFor) : undefined;
         const outcome = commit(pasted.data, "Paste range", selectionAddresses(pasted.selection, keyFor), { source: "paste", intended });
         if (outcome.status !== "rejected") setSelection(pasted.selection);
         setCopyRange(undefined);
@@ -2203,14 +2214,27 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     if (!resolved) return;
     const tsv = resolved.text;
     const rows = parseTsv(tsv);
+    const widest = rows.reduce((max, row) => Math.max(max, row.length), 0);
+    const extraColumns = Math.max(0, selection.focus.column + widest - columnCount);
+    if (extraColumns > 0 && clipboard?.onPasteOverflow?.({
+      values: rows,
+      target: { row: sourceRowOf(selection.focus.row), column: selection.focus.column },
+      columns: columnCount,
+      extraColumns,
+      rows: rowCount,
+      extraRows: Math.max(0, selection.focus.row + rows.length - viewRowCount),
+    }) === true) {
+      updateCutStatus(null);
+      return;
+    }
     const pasteLabel = asValues ? "Paste values" : "Paste range";
     const totalCells = rows.reduce((sum, row) => sum + row.length, 0);
     const chunkRows = Math.max(1, Math.floor(PASTE_CHUNK_CELLS / Math.max(1, rows[0]?.length ?? 1)));
     if (totalCells <= PASTE_CHUNK_CELLS) {
-      const pasted = pasteTsv(data, selection.focus, tsv, viewRowCount, columnCount, canEdit, keyFor);
-      const intended = beforeCellsChange ? pasteTargetChanges(data, selection.focus, rows, viewRowCount, columnCount, keyFor) : undefined;
+      const pasted = pasteTsv(data, selection.focus, tsv, pasteRowLimit, columnCount, canEdit, keyFor);
+      const intended = beforeCellsChange ? pasteTargetChanges(data, selection.focus, rows, pasteRowLimit, columnCount, keyFor) : undefined;
       const outcome = commit(pasted.data, pasteLabel, selectionAddresses(pasted.selection, keyFor), { source: "paste", intended });
-      if (outcome.status !== "rejected") setSelection(pasted.selection);
+      if (outcome.status !== "rejected") setSelection(clampSelection(pasted.selection));
       updateCutStatus(null);
       return;
     }
@@ -2218,7 +2242,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     // The whole target set is gated once up front, so a host that refuses to
     // write partially rejects the operation before its first slice lands.
     if (beforeCellsChange) {
-      const fullTargets = pasteTargetChanges(data, selection.focus, rows, viewRowCount, columnCount, keyFor);
+      const fullTargets = pasteTargetChanges(data, selection.focus, rows, pasteRowLimit, columnCount, keyFor);
       const preflight = resolveBeforeCellsChange(beforeCellsChange, { label: pasteLabel, cells: [], intended: fullTargets, columnWidths: [] }, "paste", datasetHeader);
       if (!preflight) { updateCutStatus(null); return; }
     }
@@ -2229,7 +2253,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const applyChunk = () => {
       const slice = rows.slice(rowIndex, rowIndex + chunkRows);
       const start = { row: selection.focus.row + rowIndex, column: selection.focus.column };
-      const applied = applyTsvRows(working, start, slice, viewRowCount, columnCount, canEdit, keyFor);
+      const applied = applyTsvRows(working, start, slice, pasteRowLimit, columnCount, canEdit, keyFor);
       working = applied.data;
       commit(applied.data, pasteLabel, selectionAddresses(applied.selection, keyFor), { source: "paste" });
       rowIndex += slice.length;
@@ -2241,7 +2265,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         return;
       }
       updateCutStatus(null);
-      setSelection({ anchor: selection.focus, focus: { row: bottom, column: right } });
+      setSelection(clampSelection({ anchor: selection.focus, focus: { row: bottom, column: right } }));
     };
     applyChunk();
   };
