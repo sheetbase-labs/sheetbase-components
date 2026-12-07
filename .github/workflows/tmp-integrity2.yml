@@ -1,7 +1,7 @@
 name: tmp integrity 2
 on:
   push:
-    branches: [chore/tmp-integrity]
+    branches: [chore/tmp-int-0126]
 permissions:
   contents: read
   packages: read
