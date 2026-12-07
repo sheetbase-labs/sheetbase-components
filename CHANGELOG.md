@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.12.6] — 2026-12-07
+
+### Fixed
+
+- **Table**: pasting a block taller than the sheet no longer drops the rows past the end. A grid with the append row on now takes every pasted row (the host creates them as it does for typing in the append row). Sorted or filtered views keep the old clip.
+
+### Added
+
+- **Table**: `clipboard.onPasteOverflow` runs when a paste is wider than the grid's remaining columns. A host that can add columns applies the whole paste itself and returns `true`; otherwise the grid pastes what fits and the host can say what was left out.
+
 ## [0.12.5] — 2026-11-23
 
 ### Fixed
