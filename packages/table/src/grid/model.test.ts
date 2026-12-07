@@ -362,3 +362,11 @@ describe("grid model", () => {
   });
 
 });
+
+describe("paste past the end of the grid", () => {
+  it("writes every row when the host allows the sheet to grow", () => {
+    const pasted = pasteTsv(new Map(), { row: 0, column: 0 }, "a\tb\tc\n1\t2\t3\n4\t5\t6\n7\t8\t9", 1_000, 3);
+    expect(pasted.data.size).toBe(12);
+    expect(pasted.selection.focus).toEqual({ row: 3, column: 2 });
+  });
+});

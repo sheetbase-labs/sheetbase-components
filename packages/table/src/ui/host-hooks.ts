@@ -232,6 +232,17 @@ export type SpreadsheetCutStatus = Readonly<{
   range: SpreadsheetClipboardRange;
 }>;
 
+/** A paste that does not fit the grid's columns. */
+export type SpreadsheetPasteOverflow = Readonly<{
+  values: readonly (readonly string[])[];
+  /** Where the paste lands (source row, column). */
+  target: { row: number; column: number };
+  columns: number;
+  extraColumns: number;
+  rows: number;
+  extraRows: number;
+}>;
+
 /** Clipboard gates so a host can veto or transform copy/cut/paste. */
 export type SpreadsheetClipboard = Readonly<{
   /** Before copy writes to the clipboard. Return `false` to cancel; return a payload to transform. */
@@ -243,6 +254,14 @@ export type SpreadsheetClipboard = Readonly<{
     payload: SpreadsheetClipboardPayload,
     target: { row: number; column: number },
   ): SpreadsheetClipboardOverride;
+  /**
+   * A paste is wider than the grid's remaining columns. Return `true` when the
+   * host applied the whole paste itself (for example by adding the missing
+   * columns); otherwise the grid pastes what fits and the host should tell the
+   * person what was left out. `extraRows` counts rows past the current end,
+   * which the grid itself grows into when the append row is on.
+   */
+  onPasteOverflow?(info: SpreadsheetPasteOverflow): boolean | undefined;
   /** Cut started (`status`) or was cleared (`null`), so a host can surface it. */
   onCutStatusChange?(status: SpreadsheetCutStatus | null): void;
 }>;
