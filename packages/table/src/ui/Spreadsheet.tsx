@@ -99,7 +99,7 @@ import type { DatasetQuery, FilterClause, FilterOperator, SortClause } from "../
 import { conflictWriteKeys, fieldWritesForMutation, type MutationFieldWrite } from "../data";
 import { buildFilterValue, ensureOperator, operatorLabel, operatorsForField } from "./filter-conditions";
 import { conflictValueLabel, cellStateClassName, resolveCellState, type CellState } from "./cell-state";
-import { appendRowEnabled, appendRowIndex, appendRowLabel, firstWritableColumn, type AppendRowConfig } from "./append-row";
+import { appendRowCount, appendRowEnabled, appendRowIndex, appendRowLabel, firstWritableColumn, type AppendRowConfig } from "./append-row";
 import { enterIntent, focusOutsideGrid, tabIntent } from "./keyboard";
 import { CALC_SOURCE_LABEL, SourceBadge, showsComputedMark, type ColumnSource } from "./source-badge";
 import { rebaseAutoRowHeights, useIsomorphicLayoutEffect, useThemeRowHeight } from "./row-height";
@@ -589,7 +589,7 @@ type ClipboardEventLike = { preventDefault(): void; clipboardData: DataTransfer 
 export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(function Spreadsheet({
   initialData,
   initialState,
-  rowCount = 1_000,
+  rowCount: rowCountProp = 1_000,
   columnCount = 18,
   fieldColumns: _fieldColumns = new Set(),
   calculationAuthority = "client",
@@ -686,6 +686,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     };
   }, [cellDisplays, renderCellProp, sanitizeSvg]);
   const [data, setData] = useState<ReadonlyMap<string, string>>(() => CellStore.from(initialState?.data ?? initialData));
+  // A grid with the append row takes typed rows faster than a host can hand
+  // back a larger `rowCount` (its save has not come back yet), so every row that
+  // holds a value is drawn even when the host's count has not caught up.
+  const rowCount = useMemo(
+    () => (readOnly ? rowCountProp : appendRowCount(rowCountProp, data, appendRow)),
+    [appendRow, data, readOnly, rowCountProp],
+  );
   const worksheetRef = useRef<Worksheet | null>(null);
   if (!worksheetRef.current) {
     const initialWorksheet = new Worksheet(
@@ -1661,6 +1668,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     // Finishing an edit, by saving or discarding it, ends it: removing the
     // focused editor fires a blur whose handler must not commit it again.
     editEnded.current = true;
+    // True once a non-empty value is committed into the append row: the row
+    // that value makes is not in this render's `viewRowCount`, so a plain
+    // `move` would clamp back onto it and the next typed value would replace it.
+    let grewAppendRow = false;
     if (save && readOnly) { setEditing(null); setFormulaReference(null); queueMicrotask(() => viewportRef.current?.focus()); return; }
     if (save) {
       const key = cellKeyAt(editing.row, editing.column);
@@ -1689,6 +1700,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       if (outcome.status === "rejected") { editEnded.current = false; return; }
       const appliedCell = outcome.status === "applied" ? outcome.mutation.cells.find((cell) => cell.address === key) : undefined;
       const appliedValue = appliedCell ? appliedCell.after ?? "" : completedDraft;
+      grewAppendRow = appendEnabled && appendDisplayIndex !== undefined && editing.row === appendDisplayIndex && appliedValue !== "";
       const recordId = datasetHeader?.recordIdForRow?.(editingSourceRow);
       // Skip the write entirely when the edit changed nothing — an unchanged
       // commit still bumps the server revision and pollutes held writes.
@@ -1700,9 +1712,15 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     }
     setEditing(null);
     setFormulaReference(null);
-    if (movement) move(movement, false);
+    if (movement && grewAppendRow && movement.row > 0) {
+      // Committing the append row makes it a data row and the append row moves
+      // one down; Enter lands on that new empty row, not back on the saved one.
+      const point = { row: editing.row + movement.row, column: editing.column + movement.column };
+      setSelection({ anchor: point, focus: point });
+      queueMicrotask(() => reveal(point));
+    } else if (movement) move(movement, false);
     queueMicrotask(() => viewportRef.current?.focus());
-  }, [appendDisplayIndex, appendEnabled, appendSourceRow, cellKeyAt, commitMutation, data, datasetHeader, draft, editing, move, onRecordCreate, readOnly, runFieldWrite, sourceRowOf]);
+  }, [appendDisplayIndex, appendEnabled, appendSourceRow, cellKeyAt, commitMutation, data, datasetHeader, draft, editing, move, onRecordCreate, readOnly, reveal, runFieldWrite, sourceRowOf]);
 
   const editActiveInput = useCallback((value: string) => {
     if (readOnly) return;

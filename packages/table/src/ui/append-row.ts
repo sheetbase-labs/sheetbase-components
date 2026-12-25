@@ -46,3 +46,17 @@ export function firstWritableColumn(fields: readonly Readonly<{ column: number; 
   }
   return Number.isFinite(first) ? first : 0;
 }
+
+/**
+ * Rows to draw: the host's `rowCount`, or more when typed rows already reach
+ * past it (a save that would make the host grow it has not come back yet).
+ */
+export function appendRowCount(
+  rowCount: number,
+  data: ReadonlyMap<string, string>,
+  config: AppendRowConfig | undefined,
+): number {
+  if (!appendRowEnabled(config)) return rowCount;
+  const bounds = usedRangeBounds(data);
+  return bounds ? Math.max(rowCount, bounds.bottom + 1) : rowCount;
+}

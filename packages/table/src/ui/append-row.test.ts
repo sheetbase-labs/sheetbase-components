@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPEND_ROW_LABEL, appendRowEnabled, appendRowIndex, appendRowLabel, firstWritableColumn } from "./append-row";
+import { APPEND_ROW_LABEL, appendRowCount, appendRowEnabled, appendRowIndex, appendRowLabel, firstWritableColumn } from "./append-row";
 
 describe("append row", () => {
   it("is disabled unless requested", () => {
@@ -30,5 +30,13 @@ describe("append row", () => {
     expect(firstWritableColumn([{ column: 0, writable: false }, { column: 2 }, { column: 1 }])).toBe(1);
     expect(firstWritableColumn([{ column: 0, writable: false }])).toBe(0);
     expect(firstWritableColumn([])).toBe(0);
+  });
+
+  it("draws typed rows that reach past the host's row count", () => {
+    const data = new Map([["A1", "one"], ["A2", "two"], ["A3", "three"]]);
+    expect(appendRowCount(1, data, true)).toBe(3);
+    expect(appendRowCount(10, data, true)).toBe(10);
+    expect(appendRowCount(1, data, undefined)).toBe(1);
+    expect(appendRowCount(1, new Map(), true)).toBe(1);
   });
 });
