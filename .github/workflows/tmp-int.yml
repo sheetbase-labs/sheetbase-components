@@ -1,0 +1,22 @@
+name: tmp-int
+on:
+  push:
+    branches: [chore/tmp-int-0127]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  int:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: '@sheetbase-labs'
+      - run: |
+          for p in sheetbase-table sheetbase-shared; do
+            npm view @sheetbase-labs/$p@0.12.7 dist.integrity dist.tarball version | sed "s/^/$p: /"
+          done
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
