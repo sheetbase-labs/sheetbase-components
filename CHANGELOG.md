@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.12.7] — 2026-12-25
+
 ### Fixed
 
 - **Table**: after Enter on the append row ("New run"), the selection moves to the next empty row, so the next typed value starts a new row instead of replacing the one just made. Rows that hold a value are also drawn at once when they reach past the host's `rowCount`, so typing faster than the host saves no longer draws each value over the last one.
