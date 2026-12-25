@@ -16,7 +16,7 @@ jobs:
           scope: '@sheetbase-labs'
       - run: |
           for p in sheetbase-table sheetbase-shared; do
-            npm view @sheetbase-labs/$p@0.12.7 dist.integrity dist.tarball version | sed "s/^/$p: /"
+            npm view @sheetbase-labs/$p@0.12.7 dependencies peerDependencies --json | sed "s/^/$p: /"
           done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
