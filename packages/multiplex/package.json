@@ -1,6 +1,6 @@
 {
   "name": "@sheetbase-labs/sheetbase-multiplex",
-  "version": "0.12.7",
+  "version": "0.13.0",
   "private": false,
   "description": "Split panes, tabs and saved layouts for the pages a TanStack Router, TanStack Start or Next app already has.",
   "license": "AGPL-3.0-or-later",

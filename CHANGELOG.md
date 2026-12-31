@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-31
+
 ### Added
 
 - **Multiplex**: a new package, `@sheetbase-labs/sheetbase-multiplex`. It gives the pages of any TanStack Router, TanStack Start or Next app split panes, tabs, saved layouts, a shelf, peek, linked panes and unsaved-work questions. AGPL-3.0-or-later, and also attached to each GitHub release.
