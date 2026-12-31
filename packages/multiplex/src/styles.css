@@ -1,0 +1,1231 @@
+/*
+ * sheetbase-multiplex. Colours come from the app: each token reads a
+ * `--multiplex-*` variable, then the shadcn/ui name for the same thing, then a
+ * plain default that follows `color-scheme`. The variables must hold whole
+ * colours, not bare channels.
+ */
+:where(.mx-workspace, .mx-menu, .mx-leave) {
+  --mx-surface: var(--multiplex-surface, var(--background, light-dark(#ffffff, #171717)));
+  --mx-bar: var(--multiplex-bar, var(--muted, light-dark(#f5f5f5, #1f1f1f)));
+  --mx-hover: var(--multiplex-hover, var(--accent, light-dark(#efefef, #2a2a2a)));
+  --mx-line: var(--multiplex-line, var(--border, light-dark(#e2e2e2, #333333)));
+  --mx-line-strong: var(
+    --multiplex-line-strong,
+    color-mix(in oklab, var(--mx-line) 75%, var(--mx-text))
+  );
+  --mx-text: var(--multiplex-text, var(--foreground, light-dark(#1a1a1a, #ededed)));
+  --mx-muted: var(--multiplex-muted, var(--muted-foreground, light-dark(#666666, #a3a3a3)));
+  --mx-faint: color-mix(in oklab, var(--mx-muted) 70%, var(--mx-surface));
+  --mx-accent: var(--multiplex-accent, var(--primary, light-dark(#2459c9, #8ab0ff)));
+  --mx-on-accent: var(
+    --multiplex-on-accent,
+    var(--primary-foreground, light-dark(#ffffff, #10182b))
+  );
+  --mx-selected: var(
+    --multiplex-selected,
+    color-mix(in oklab, var(--mx-accent) 12%, var(--mx-surface))
+  );
+  --mx-ring: var(--multiplex-ring, var(--ring, var(--mx-accent)));
+  --mx-danger: var(--multiplex-danger, var(--destructive, light-dark(#b42318, #ff9a8f)));
+  --mx-success: var(--multiplex-success, light-dark(#18794e, #6fd3a2));
+  --mx-warning: var(--multiplex-warning, light-dark(#8a5a00, #f0c267));
+  --mx-link-a: var(--multiplex-link-a, light-dark(#0b7a75, #5fd0c8));
+  --mx-link-b: var(--multiplex-link-b, light-dark(#7a3fc0, #c3a0f5));
+  --mx-link-c: var(--multiplex-link-c, light-dark(#a35200, #f3b071));
+  --mx-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  --mx-mono: var(--font-mono, ui-monospace, monospace);
+}
+
+.mx-workspace,
+.mx-workspace *,
+.mx-menu,
+.mx-menu *,
+.mx-leave,
+.mx-leave * {
+  box-sizing: border-box;
+}
+
+/* Only the workspace's own parts: a page in a pane keeps the app's styles. */
+.mx-workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  position: relative;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+}
+.mx-workspace [data-link="a"] {
+  --mx-lk: var(--mx-link-a);
+}
+.mx-workspace [data-link="b"] {
+  --mx-lk: var(--mx-link-b);
+}
+.mx-workspace [data-link="c"] {
+  --mx-lk: var(--mx-link-c);
+}
+
+.mx-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--mx-line);
+  border-radius: 3px;
+  background: var(--mx-surface);
+  font: 500 10px / 1 var(--mx-mono);
+  color: var(--mx-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mx-kbd.is-inv {
+  background: transparent;
+  border-color: currentColor;
+  color: inherit;
+}
+
+/* Workspace bar */
+.mx-wsbar {
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  padding: 0 10px 0 6px;
+  background: var(--mx-bar);
+  border-bottom: 1px solid var(--mx-line);
+  font-size: 12px;
+  white-space: nowrap;
+  position: relative;
+  z-index: 3;
+}
+.mx-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+.mx-tab {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 0 4px 0 10px;
+  color: var(--mx-muted);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+}
+@media (hover: hover) {
+  .mx-tab:hover {
+    background: var(--mx-hover);
+  }
+}
+.mx-tab.is-active {
+  color: var(--mx-text);
+  background: var(--mx-surface);
+  border-color: var(--mx-line);
+  margin-bottom: -1px;
+  z-index: 1;
+}
+.mx-tab-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mx-tab.is-active .mx-tab-main {
+  font-weight: 600;
+}
+.mx-tab-main:focus-visible,
+.mx-tab-x:focus-visible,
+.mx-ib:focus-visible,
+.mx-preset:focus-visible,
+.mx-act:focus-visible,
+.mx-num:focus-visible,
+.mx-link:focus-visible {
+  outline: 2px solid var(--mx-ring);
+  outline-offset: -2px;
+}
+.mx-glyph {
+  flex-shrink: 0;
+  color: var(--mx-muted);
+  display: block;
+}
+.mx-tab.is-active .mx-glyph {
+  color: var(--mx-text);
+}
+.mx-dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mx-accent);
+  flex-shrink: 0;
+}
+.mx-tab-x {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mx-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  visibility: hidden;
+}
+.mx-tab.is-active .mx-tab-x,
+.mx-tab-x:focus-visible {
+  visibility: visible;
+}
+@media (hover: hover) {
+  .mx-tab:hover .mx-tab-x {
+    visibility: visible;
+  }
+}
+@media (hover: hover) {
+  .mx-tab-x:hover {
+    background: var(--mx-line);
+    color: var(--mx-text);
+  }
+}
+.mx-wsl {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+}
+.mx-wsr {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding-left: 12px;
+}
+.mx-ib {
+  min-width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mx-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  position: relative;
+}
+@media (hover: hover) {
+  .mx-ib:hover {
+    background: var(--mx-hover);
+    color: var(--mx-text);
+  }
+}
+.mx-ib[aria-pressed="true"] {
+  background: var(--mx-selected);
+  color: var(--mx-accent);
+}
+.mx-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.mx-preset {
+  width: 28px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mx-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .mx-preset:hover {
+    background: var(--mx-hover);
+    color: var(--mx-text);
+  }
+}
+.mx-preset[aria-pressed="true"] {
+  background: var(--mx-selected);
+  color: var(--mx-accent);
+}
+.mx-vsep {
+  width: 1px;
+  height: 18px;
+  background: var(--mx-line);
+  flex-shrink: 0;
+  margin: 0 4px;
+}
+.mx-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--mx-hover);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--mx-text);
+}
+
+/* Body: stage + shelf */
+.mx-body {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  position: relative;
+}
+.mx-stage {
+  position: relative;
+  /* A pane slides in as it opens, which must not widen the app's page. */
+  overflow: clip;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  background: var(--mx-surface);
+}
+.mx-tabpanel {
+  position: absolute;
+  inset: 0;
+}
+.mx-tabpanel[hidden] {
+  display: none;
+}
+
+/* Pane */
+.mx-pane {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--mx-surface);
+  overflow: hidden;
+  container: mx-pane / inline-size;
+  /* A pane that opens beside another settles in from the side it came from,
+     so the new pane is seen arriving rather than the layout jumping. */
+  animation: mx-pane-in 200ms ease-out;
+}
+@keyframes mx-pane-in {
+  from {
+    opacity: 0;
+    translate: 8px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes mx-pane-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
+.mx-pane[hidden] {
+  display: none;
+}
+.mx-pane[data-maximized] {
+  /* Its place among the others is set on the element. */
+  inset: 0 !important;
+  width: auto !important;
+  height: auto !important;
+}
+/* Dividers: 1px line, 9px hit area, grab handle on hover */
+.mx-div {
+  position: absolute;
+  /* Above a table's pinned cells (z-30), which otherwise paint over the
+     divider line wherever a row crosses it. Below popups (z-50). */
+  z-index: 40;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  touch-action: none;
+}
+.mx-div::before {
+  content: "";
+  position: absolute;
+  background: var(--mx-line);
+  transition: background-color 150ms ease-out;
+}
+.mx-div.is-row {
+  width: 9px;
+  margin-left: -4px;
+  cursor: col-resize;
+}
+.mx-div.is-row::before {
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.mx-div.is-column {
+  height: 9px;
+  margin-top: -4px;
+  cursor: row-resize;
+}
+.mx-div.is-column::before {
+  top: 4px;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.mx-div:focus-visible::before,
+.mx-div.is-drag::before {
+  background: var(--mx-accent);
+}
+@media (hover: hover) {
+  .mx-div:hover::before {
+    background: var(--mx-accent);
+  }
+}
+.mx-div:focus-visible {
+  outline: none;
+}
+.mx-grab {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 30px;
+  margin: -15px 0 0 -4px;
+  border-radius: 4px;
+  background: var(--mx-surface);
+  border: 1px solid var(--mx-line-strong);
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  box-shadow: var(--mx-shadow);
+  pointer-events: none;
+}
+.mx-grab i {
+  display: block;
+  width: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--mx-muted);
+}
+.mx-div.is-column .mx-grab {
+  width: 30px;
+  height: 8px;
+  margin: -4px 0 0 -15px;
+  flex-direction: row;
+}
+.mx-div:focus-visible .mx-grab,
+.mx-div.is-drag .mx-grab {
+  display: flex;
+}
+@media (hover: hover) {
+  .mx-div:hover .mx-grab {
+    display: flex;
+  }
+}
+.mx-div.is-drag .mx-grab {
+  border-color: var(--mx-accent);
+}
+
+/* Pane header: 36px */
+.mx-ph {
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--mx-line);
+  background: var(--mx-surface);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mx-pane[data-focused] .mx-ph {
+  /* Exactly the colour of a hovered table row; other panes' headers stay plain. */
+  background: var(--mx-hover);
+}
+.mx-num {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: 500 11px / 1 var(--mx-mono);
+  color: var(--mx-muted);
+  border: 1px solid var(--mx-line-strong);
+  background: var(--mx-surface);
+  cursor: pointer;
+}
+.mx-pane[data-focused] .mx-num {
+  background: var(--mx-accent);
+  border-color: var(--mx-accent);
+  color: var(--mx-on-accent);
+}
+.mx-path {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--mx-muted);
+  font-size: 13px;
+}
+.mx-crumb {
+  white-space: nowrap;
+}
+.mx-crumb.is-link {
+  color: inherit;
+  text-decoration: none;
+}
+@media (hover: hover) {
+  .mx-crumb.is-link:hover {
+    color: var(--mx-text);
+    text-decoration: underline;
+  }
+}
+.mx-chev {
+  color: var(--mx-faint);
+  flex-shrink: 0;
+}
+.mx-type {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--mx-muted);
+}
+.mx-id {
+  font: 500 13px var(--mx-mono);
+  color: var(--mx-text);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.mx-title {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mx-muted);
+}
+.mx-pane[data-focused] .mx-title {
+  color: var(--mx-text);
+}
+.mx-sp {
+  flex: 1 1 auto;
+  min-width: 6px;
+}
+.mx-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 8px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.mx-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--mx-lk, var(--mx-line));
+  border-radius: 10px;
+  background: var(--mx-surface);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--mx-text);
+  flex-shrink: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mx-link i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mx-lk, var(--mx-muted));
+  flex-shrink: 0;
+}
+.mx-link b {
+  font-weight: 600;
+}
+.mx-acts {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.mx-act {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mx-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+.mx-act,
+.mx-num {
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    scale 150ms ease-out;
+}
+.mx-act:active:not(:disabled),
+.mx-num:active {
+  scale: 0.97;
+}
+@media (hover: hover) {
+  .mx-act:hover {
+    background: var(--mx-hover);
+    color: var(--mx-text);
+  }
+}
+.mx-act[aria-pressed="true"] {
+  color: var(--mx-accent);
+}
+.mx-act:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+/* A narrow pane moves pin into the more menu; maximise keeps its button. */
+@container mx-pane (max-width: 479px) {
+  .mx-ph {
+    gap: 6px;
+    padding-right: 4px;
+  }
+  .mx-act.is-opt {
+    display: none;
+  }
+}
+
+.mx-pill {
+  position: fixed;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 12px;
+  background: var(--mx-text);
+  color: var(--mx-surface);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: var(--mx-shadow);
+  pointer-events: none;
+}
+.mx-pill .mx-dotsep {
+  opacity: 0.7;
+  margin: 0 2px;
+}
+.mx-drop {
+  position: absolute;
+  z-index: 6;
+  border: 2px dashed var(--mx-accent);
+  border-radius: 2px;
+  pointer-events: none;
+  animation: mx-fade-in 100ms ease-out;
+}
+.mx-drop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--mx-selected);
+  opacity: 0.72;
+}
+.mx-drop-l {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px 0 10px;
+  border-radius: 14px;
+  background: var(--mx-accent);
+  color: var(--mx-on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--mx-shadow);
+}
+
+/* Peek card */
+.mx-peek {
+  position: fixed;
+  z-index: 55;
+  margin: 0;
+  padding: 0;
+  width: 400px;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-direction: column;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+  border: 1px solid var(--mx-line-strong);
+  border-radius: 8px;
+  box-shadow: var(--mx-shadow);
+  transform-origin: top left;
+  animation: mx-fade-in 120ms ease-out;
+}
+.mx-peek-h {
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--mx-line);
+  font-size: 12px;
+  white-space: nowrap;
+  border-radius: 8px 8px 0 0;
+}
+.mx-peek-h .mx-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--mx-text);
+}
+.mx-peek-b {
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--mx-muted);
+}
+.mx-peek-note {
+  color: var(--mx-faint);
+}
+.mx-peek-f {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--mx-line);
+  background: var(--mx-bar);
+  border-radius: 0 0 8px 8px;
+}
+.mx-peek-f button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--mx-line-strong);
+  border-radius: 6px;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mx-peek-f [data-default] {
+  background: var(--mx-accent);
+  border-color: var(--mx-accent);
+  color: var(--mx-on-accent);
+}
+.mx-peek-f button:focus-visible {
+  outline: 2px solid var(--mx-ring);
+  outline-offset: 1px;
+}
+
+/* Shelf */
+.mx-shelf {
+  width: 280px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--mx-line);
+  background: var(--mx-bar);
+}
+.mx-shelf-h {
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--mx-line);
+  background: var(--mx-surface);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mx-shelf-h b {
+  font-weight: 600;
+}
+.mx-shelf-l {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  overflow: auto;
+}
+.mx-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--mx-line);
+  border-radius: 6px;
+  background: var(--mx-surface);
+}
+.mx-card-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--mx-line);
+  font-size: 12px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.mx-card-h .mx-title {
+  font-size: 12px;
+  color: var(--mx-text);
+}
+.mx-card-f {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 4px 4px 10px;
+  font-size: 11px;
+  color: var(--mx-muted);
+  white-space: nowrap;
+}
+.mx-card-f button {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--mx-line-strong);
+  border-radius: 6px;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mx-shelf-drop {
+  flex-shrink: 0;
+  margin: 0 10px 10px;
+  padding: 12px;
+  border: 1px dashed var(--mx-line-strong);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--mx-muted);
+  text-align: center;
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    color 150ms ease-out;
+}
+.mx-shelf-drop.is-active {
+  border: 2px dashed var(--mx-accent);
+  background: var(--mx-selected);
+  color: var(--mx-text);
+}
+
+/* Status bar: 28px */
+.mx-status {
+  height: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 14px;
+  border-top: 1px solid var(--mx-line);
+  background: var(--mx-bar);
+  font-size: 11px;
+  color: var(--mx-muted);
+  white-space: nowrap;
+  position: relative;
+  z-index: 3;
+  overflow: hidden;
+}
+.mx-status b {
+  font-weight: 500;
+  color: var(--mx-text);
+}
+.mx-st-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mx-st-link i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mx-lk, var(--mx-muted));
+  flex-shrink: 0;
+}
+.mx-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.mx-status > :not(.mx-hints) {
+  flex-shrink: 0;
+}
+.mx-hint {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mx-hint .mx-kbd + .mx-kbd {
+  margin-left: -2px;
+}
+
+.mx-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+}
+.mx-chips .mx-num[aria-pressed="true"] {
+  background: var(--mx-accent);
+  border-color: var(--mx-accent);
+  color: var(--mx-on-accent);
+}
+.mx-rename {
+  width: 160px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--mx-ring);
+  border-radius: 4px;
+  outline: none;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+  font: inherit;
+}
+.mx-crumbs {
+  display: contents;
+}
+.mx-pane:focus {
+  outline: none;
+}
+.mx-mode.is-neutral {
+  border-color: var(--mx-line-strong);
+  color: var(--mx-muted);
+}
+.mx-mode.is-accent {
+  background: var(--mx-accent);
+  color: var(--mx-on-accent);
+}
+.mx-mode.is-success {
+  border-color: var(--mx-success);
+  color: var(--mx-success);
+}
+.mx-mode.is-warning {
+  border-color: var(--mx-warning);
+  color: var(--mx-warning);
+}
+
+/* The page, which scrolls on its own */
+.mx-page {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.mx-page:has(> .mx-frame) {
+  overflow: hidden;
+}
+.mx-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--mx-surface);
+}
+/* Next's own page, inside the element that watches its links */
+.mx-own {
+  display: contents;
+}
+/* An iframe under the pointer would swallow the drag. */
+.mx-stage[data-dragging] .mx-frame,
+.mx-stage:has(> .mx-tabpanel > .is-drag) .mx-frame {
+  pointer-events: none;
+}
+.mx-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  padding: 24px;
+  text-align: center;
+}
+.mx-failed p {
+  margin: 0;
+  color: var(--mx-muted);
+}
+
+.mx-drop.is-left,
+.mx-drop.is-right {
+  top: 0;
+  bottom: 0;
+  width: 50%;
+}
+.mx-drop.is-top,
+.mx-drop.is-bottom {
+  left: 0;
+  right: 0;
+  height: 50%;
+}
+.mx-drop.is-left {
+  left: 0;
+}
+.mx-drop.is-right {
+  right: 0;
+}
+.mx-drop.is-top {
+  top: 0;
+}
+.mx-drop.is-bottom {
+  bottom: 0;
+}
+.mx-drop.is-center {
+  inset: 30%;
+}
+
+.mx-notices {
+  position: absolute;
+  right: 12px;
+  bottom: 40px;
+  z-index: 60;
+}
+.mx-notice {
+  display: block;
+  padding: 8px 12px;
+  border: 1px solid var(--mx-line-strong);
+  border-radius: 6px;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+  font-size: 13px;
+  box-shadow: var(--mx-shadow);
+}
+.mx-notice.is-error {
+  color: var(--mx-danger);
+}
+
+/* Menus and the question about unsaved work, outside the workspace element */
+.mx-menu {
+  position: fixed;
+  z-index: 70;
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--mx-line-strong);
+  border-radius: 8px;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+  font-size: 13px;
+  box-shadow: var(--mx-shadow);
+}
+.mx-menu:focus {
+  outline: none;
+}
+.mx-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mx-menu-item:focus {
+  outline: none;
+  background: var(--mx-hover);
+}
+.mx-menu-item.is-danger {
+  color: var(--mx-danger);
+}
+.mx-menu-item:disabled {
+  color: var(--mx-faint);
+  cursor: default;
+}
+.mx-menu-item kbd {
+  color: var(--mx-muted);
+  font: inherit;
+  font-size: 12px;
+}
+.mx-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  border: 0;
+  background: var(--mx-line);
+}
+.mx-menu-label,
+.mx-menu-note {
+  padding: 5px 8px;
+  color: var(--mx-muted);
+  font-size: 12px;
+}
+.mx-menu-label {
+  font-weight: 600;
+}
+.mx-leave {
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  padding: 20px;
+  border: 1px solid var(--mx-line-strong);
+  border-radius: 10px;
+  background: var(--mx-surface);
+  color: var(--mx-text);
+  font-size: 14px;
+  box-shadow: var(--mx-shadow);
+}
+.mx-leave::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+.mx-leave h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.mx-leave p {
+  margin: 0 0 20px;
+  color: var(--mx-muted);
+}
+.mx-leave-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.mx-leave-actions button,
+.mx-failed button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--mx-line-strong);
+  border-radius: 6px;
+  background: var(--mx-surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.mx-leave-actions .is-main {
+  border-color: var(--mx-accent);
+  background: var(--mx-accent);
+  color: var(--mx-on-accent);
+}
+.mx-leave-actions button:focus-visible,
+.mx-failed button:focus-visible,
+.mx-card-f button:focus-visible {
+  outline: 2px solid var(--mx-ring);
+  outline-offset: 1px;
+}
+
+@keyframes mx-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .mx-wsbar {
+    padding-right: 4px;
+  }
+  .mx-presets,
+  .mx-wsr .mx-opt,
+  .mx-hints {
+    display: none;
+  }
+}
+
+/* A phone with one pane shows the page alone, as does a page in an iframe. */
+.mx-workspace[data-bare] :is(.mx-wsbar, .mx-ph, .mx-status),
+[data-multiplex-framed] :is(.mx-wsbar, .mx-ph, .mx-status) {
+  display: none;
+}
+/* The app's own shell, which a page in an iframe leaves out. */
+[data-multiplex-framed] [data-outside-panes] {
+  display: none !important;
+}
+/* The pane's surface shows through, as it does behind the app's own page. */
+html[data-multiplex-framed],
+html[data-multiplex-framed] body {
+  background: transparent;
+}
+@media (max-width: 640px) {
+  .mx-before .mx-ph {
+    display: none;
+  }
+}
+
+/* Touch has no keys to hint at, and holding a link peeks at it. */
+@media (hover: none), (pointer: coarse) {
+  .mx-hints,
+  .mx-pill,
+  .mx-peek-f .mx-kbd {
+    display: none;
+  }
+  .mx-workspace a[href],
+  [data-multiplex-framed] a[href] {
+    -webkit-touch-callout: none;
+  }
+}
