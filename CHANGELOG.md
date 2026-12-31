@@ -1,10 +1,14 @@
 # Changelog
 
-All notable changes to the Sheetbase packages. The six libraries release in lockstep — one version line, all packages bump together.
+All notable changes to the Sheetbase packages. The eight libraries release in lockstep — one version line, all packages bump together.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+### Added
+
+- **Multiplex**: a new package, `@sheetbase-labs/sheetbase-multiplex`. It gives the pages of any TanStack Router, TanStack Start or Next app split panes, tabs, saved layouts, a shelf, peek, linked panes and unsaved-work questions. AGPL-3.0-or-later, and also attached to each GitHub release.
 
 ## [0.12.7] — 2026-12-25
 

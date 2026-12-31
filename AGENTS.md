@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Bun 1.x workspace monorepo for the Sheetbase component set. Packages live in `packages/*` and are consumed as workspace dependencies (`@sheetbase-labs/sheetbase-shared`, `@sheetbase-labs/sheetbase-table`, `@sheetbase-labs/sheetbase-explorer`, `@sheetbase-labs/sheetbase-schemaeditor`, `@sheetbase-labs/sheetbase-rulesengine`, `@sheetbase-labs/sheetbase-advanced-search`, `@sheetbase-labs/sheetbase-studio`, `sheetbase-studio-cli`, `sheetbase-demo`). `python/` holds the `sheetbase-studio` Python package (Ibis-backed server and notebook widget); `packages/studio-cli` builds the single `sheetbase-studio` binary.
+Bun 1.x workspace monorepo for the Sheetbase component set. Packages live in `packages/*` and are consumed as workspace dependencies (`@sheetbase-labs/sheetbase-shared`, `@sheetbase-labs/sheetbase-table`, `@sheetbase-labs/sheetbase-explorer`, `@sheetbase-labs/sheetbase-schemaeditor`, `@sheetbase-labs/sheetbase-rulesengine`, `@sheetbase-labs/sheetbase-advanced-search`, `@sheetbase-labs/sheetbase-studio`, `@sheetbase-labs/sheetbase-multiplex`, `sheetbase-studio-cli`, `sheetbase-demo`). `python/` holds the `sheetbase-studio` Python package (Ibis-backed server and notebook widget); `packages/studio-cli` builds the single `sheetbase-studio` binary.
 
 ## Validate
 
@@ -12,7 +12,7 @@ bun run typecheck   # tsc -b per package (single TS version, noEmit)
 bun run lint        # biome ci; errors block, warnings are the tracked baseline
 bun run test        # vitest, all packages
 bun run build       # app/demo builds (all packages)
-bun run build:lib   # library builds in dependency order: shared → table → explorer → schema → rules → search → studio
+bun run build:lib   # library builds in dependency order: shared → table → explorer → schema → rules → search → studio → multiplex
 ```
 
 Package-level extras (run inside `packages/table`):
@@ -27,8 +27,10 @@ bun run dev:api     # example HTTP adapter on :8787 (paged demo + explorer remot
 `packages/explorer` also has `bun run budget` and `bun run bench`.
 
 ```bash
-bun run pack:smoke  # pack all seven libs, install + typecheck as an external consumer
+bun run pack:smoke  # pack all eight libs, install + typecheck as an external consumer
 ```
+
+`packages/multiplex`: `bun run build:examples && bun run test:e2e` runs every journey on both example apps.
 
 Studio and Python (from the repo root):
 
@@ -75,6 +77,8 @@ packages/rules-engine/    NL rule language → table mutations (dry-run today)
 packages/studio/          data exploration: profiles, explorer, search, grid, SQL
   fixtures/               filter-parity.json (shared with python/ tests)
 packages/studio-cli/      single `sheetbase-studio` binary: native DuckDB server + embedded UI
+packages/multiplex/      panes, tabs and layouts for any TanStack or Next app; no other package uses it
+  examples/               the same small app on TanStack Start and Next, for its e2e
 packages/demo/            workbench composing the packages
 python/                   sheetbase-studio: Ibis backend, `sheetbase serve`, notebook widget
 .github/workflows/ci.yml  typecheck + lint + tests + builds + e2e

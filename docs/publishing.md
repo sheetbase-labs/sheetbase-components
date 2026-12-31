@@ -1,6 +1,6 @@
 # Publishing & consumption
 
-**Decision: private publish to GitHub Packages (DEC-12).** The seven library packages (`@sheetbase-labs/sheetbase-shared`, `@sheetbase-labs/sheetbase-table`, `@sheetbase-labs/sheetbase-advanced-search`, `@sheetbase-labs/sheetbase-explorer`, `@sheetbase-labs/sheetbase-schemaeditor`, `@sheetbase-labs/sheetbase-rulesengine`, `@sheetbase-labs/sheetbase-studio`) publish to GitHub Packages at `https://npm.pkg.github.com`, scoped to the `sheetbase-labs` organisation. `sheetbase-demo` stays private and is never published. Nothing is published to public npm: the packages are private, every manifest carries `publishConfig.access: restricted`, and no workflow passes `--access public`.
+**Decision: private publish to GitHub Packages (DEC-12).** The eight library packages (`@sheetbase-labs/sheetbase-shared`, `@sheetbase-labs/sheetbase-table`, `@sheetbase-labs/sheetbase-advanced-search`, `@sheetbase-labs/sheetbase-explorer`, `@sheetbase-labs/sheetbase-schemaeditor`, `@sheetbase-labs/sheetbase-rulesengine`, `@sheetbase-labs/sheetbase-studio`, `@sheetbase-labs/sheetbase-multiplex`) publish to GitHub Packages at `https://npm.pkg.github.com`, scoped to the `sheetbase-labs` organisation. `sheetbase-demo` stays private and is never published. Nothing is published to public npm: the packages are private, every manifest carries `publishConfig.access: restricted`, and no workflow passes `--access public`.
 
 GitHub Packages only accepts **scoped** npm packages whose scope matches the repository owner, which is why the manifests are `@sheetbase-labs/*`. The manifests are otherwise publish-shaped and `bun pm pack` rewrites `workspace:*` deps to real versions at pack time — verified: the packed `@sheetbase-labs/sheetbase-table` manifest reads `"@sheetbase-labs/sheetbase-shared": "0.1.0"`.
 
@@ -50,7 +50,7 @@ Lockstep — one `sheetbase` release line, all packages bump together. Consumers
 ```bash
 bun install
 bun run typecheck && bun run lint && bun run test
-bun run version:bump 0.2.0     # rewrites version in all seven manifests
+bun run version:bump 0.2.0     # rewrites version in all eight manifests
 # update CHANGELOG.md, commit:
 git tag v0.2.0 && git push origin main --tags
 ```
@@ -66,7 +66,7 @@ For an out-of-band release, authenticate locally and publish from each package d
 ```bash
 bun install
 bun run typecheck && bun run lint && bun run test
-bun run pack:smoke            # packs all seven, installs + typechecks as a consumer
+bun run pack:smoke            # packs all eight, installs + typechecks as a consumer
 cd packages/shared       && bun publish --access restricted
 cd ../table              && bun publish --access restricted
 cd ../advanced-search    && bun publish --access restricted
@@ -74,9 +74,14 @@ cd ../explorer           && bun publish --access restricted
 cd ../schema-editor      && bun publish --access restricted
 cd ../rules-engine       && bun publish --access restricted
 cd ../studio             && bun publish --access restricted
+cd ../multiplex          && bun publish --access restricted
 ```
 
 Studio's peers are the same as the table's (`react`, `react-dom`, `@tanstack/react-virtual`). DuckDB-WASM, `hyparquet` and `read-excel-file` are real dependencies left external to `dist-lib` and loaded lazily — a host's bundler resolves them, and nothing downloads until a file or SQL needs them.
+
+## Multiplex
+
+`@sheetbase-labs/sheetbase-multiplex` is for apps outside Sheetbase as well, so the release workflow also puts its tarball on the GitHub release: `npm install <link>` needs no account or token. It is the one package with a licence of its own, AGPL-3.0-or-later. Its peers are `react`, `react-dom` and whichever of `@tanstack/react-router` or `next` the app uses.
 
 ## The Python package
 
