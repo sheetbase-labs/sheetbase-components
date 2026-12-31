@@ -1,0 +1,16 @@
+{
+  "name": "example-next",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "example-notes": "workspace:*",
+    "next": "^16.5.3",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "@sheetbase-labs/sheetbase-multiplex": "workspace:*"
+  }
+}

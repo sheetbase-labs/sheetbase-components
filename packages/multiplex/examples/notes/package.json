@@ -1,0 +1,14 @@
+{
+  "name": "example-notes",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx",
+    "./styles.css": "./src/styles.css",
+    "./data": "./src/data.ts"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "@sheetbase-labs/sheetbase-multiplex": "*"
+  }
+}

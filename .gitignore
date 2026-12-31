@@ -13,3 +13,12 @@ presentation.db
 
 # generated declaration files must not be committed next to sources
 packages/*/src/**/*.d.ts
+
+# the multiplex example apps
+.next
+next-env.d.ts
+.output
+.nitro
+.tanstack
+packages/multiplex/examples/next/AGENTS.md
+packages/multiplex/examples/next/CLAUDE.md
