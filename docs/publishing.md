@@ -55,7 +55,7 @@ bun run version:bump 0.2.0     # rewrites version in all eight manifests
 git tag v0.2.0 && git push origin main --tags
 ```
 
-The `v*` tag triggers `.github/workflows/release.yml`: full verify (typecheck/lint/tests), lib builds, pack smoke, a tag↔manifest version check, then `bun publish --access restricted` in dependency order. The job declares `permissions: packages: write` and publishes with the built-in Actions token (`NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`); no `NPM_TOKEN` secret exists. `workflow_dispatch` runs the same pipeline minus the tag check.
+The `v*` tag triggers `.github/workflows/release.yml`: full verify (typecheck/lint/tests), lib builds, pack smoke, a tag↔manifest version check, then `bun publish --access restricted` in dependency order. The job declares `permissions: packages: write` and publishes with the built-in Actions token (`NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`); no `NPM_TOKEN` secret exists. `workflow_dispatch` on main runs the same pipeline minus the tag check, and makes the tag and the GitHub release from the version in the manifests.
 
 `bun publish` rewrites `workspace:*` the same way `bun pm pack` does, and each manifest's `publishConfig` supplies the registry (`https://npm.pkg.github.com`) and `access: restricted`, so publishing from a package directory cannot reach public npm by accident.
 

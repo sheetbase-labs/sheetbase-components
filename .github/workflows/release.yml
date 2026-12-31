@@ -12,7 +12,8 @@ name: Release
 # `--access public` flow is gone and every manifest carries
 # `publishConfig.access: restricted` against https://npm.pkg.github.com.
 #
-# `workflow_dispatch` runs the same pipeline minus the tag↔version check.
+# `workflow_dispatch` on main runs the same pipeline minus the tag↔version check,
+# and makes the tag and its GitHub release from the version in the manifests.
 
 on:
   push:
@@ -28,6 +29,8 @@ jobs:
     name: Verify, build, publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     env:
       NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -62,6 +65,10 @@ jobs:
           PKG=$(node -p "require('./packages/shared/package.json').version")
           [ "$TAG" = "$PKG" ] || { echo "tag $GITHUB_REF_NAME but package.json is $PKG — run bun scripts/version.mjs first"; exit 1; }
 
+      - name: Read the version
+        id: version
+        run: echo "tag=v$(node -p "require('./packages/shared/package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: GitHub Packages auth
         run: |
           echo "//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}" > ~/.npmrc
@@ -82,6 +89,29 @@ jobs:
           name: multiplex-package
           path: packages/multiplex/*.tgz
           if-no-files-found: error
+
+  # Apart from the binaries, so a slow macOS runner does not hold up the link.
+  github-release:
+    name: Make the release, with multiplex on it
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.publish.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: multiplex-package
+          path: package
+
+      - name: Create or update the release
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "See CHANGELOG.md."
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber package/*.tgz
 
   binaries:
     name: Studio binary (${{ matrix.target }})
@@ -123,24 +153,19 @@ jobs:
 
   release-assets:
     name: Attach binaries to the release
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [publish, binaries]
+    needs: [publish, github-release, binaries]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.publish.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: sheetbase-studio-*
           path: dist
           merge-multiple: true
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: multiplex-package
-          path: package
 
       - name: Package (tar.gz for Linux/macOS, zip for Windows) with checksums
         working-directory: dist
@@ -156,9 +181,6 @@ jobs:
           sha256sum *.tar.gz *.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Create or update the release
-        run: |
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md."
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber dist/*.tar.gz dist/*.zip dist/SHA256SUMS.txt package/*.tgz
+      - name: Upload
+        run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/*.tar.gz dist/*.zip dist/SHA256SUMS.txt
 
