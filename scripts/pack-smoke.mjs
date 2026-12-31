@@ -19,7 +19,7 @@ const run = (cmd, args, cwd = root) => {
   execFileSync(cmd, args, { cwd, stdio: "inherit" });
 };
 
-const publishable = ["shared", "table", "advanced-search", "explorer", "schema-editor", "rules-engine", "studio"];
+const publishable = ["shared", "table", "advanced-search", "explorer", "schema-editor", "rules-engine", "studio", "multiplex"];
 
 if (!skipBuild) run("bun", ["run", "build:lib"]);
 
@@ -48,6 +48,9 @@ const deps = {
   react: "^19.1.0",
   "react-dom": "^19.1.0",
   "@tanstack/react-virtual": "^3.14.10",
+  // Multiplex's optional peers, one for each of its routers.
+  "@tanstack/react-router": "^1.172.1",
+  next: "^16.5.3",
   ...Object.fromEntries(Object.entries(packed).map(([name, file]) => [name, `file:${file}`])),
 };
 writeFileSync(join(scratch, "package.json"), JSON.stringify({
@@ -73,16 +76,30 @@ import { App as Explorer } from "@sheetbase-labs/sheetbase-explorer";
 import { SchemaEditor } from "@sheetbase-labs/sheetbase-schemaeditor";
 import { RulesEngine, ruleWritesForRows } from "@sheetbase-labs/sheetbase-rulesengine";
 import { MemorySource, SheetbaseStudio, createHttpSource, filterToSql } from "@sheetbase-labs/sheetbase-studio";
+import { openInMultiplex } from "@sheetbase-labs/sheetbase-multiplex";
+import { restoreWorkspace } from "@sheetbase-labs/sheetbase-multiplex/core";
+import { NextMultiplex } from "@sheetbase-labs/sheetbase-multiplex/next";
+import { MultiplexBoot } from "@sheetbase-labs/sheetbase-multiplex/next/boot";
+import { TanStackMultiplex } from "@sheetbase-labs/sheetbase-multiplex/tanstack";
 
 export const smoke = {
   buildPredicate, toFieldDataType, createMemoryPagedAdapter, DataPageCache,
   AdvancedSearch, Explorer, SchemaEditor, RulesEngine, ruleWritesForRows,
   MemorySource, SheetbaseStudio, createHttpSource, filterToSql,
+  openInMultiplex, restoreWorkspace,
 };
+export const panes = [
+  <MultiplexBoot key="boot" />,
+  <NextMultiplex key="next" storageKey="a">page</NextMultiplex>,
+  <TanStackMultiplex key="tanstack" storageKey="a">page</TanStackMultiplex>,
+];
 export const studio = <SheetbaseStudio sources={new MemorySource({ tables: [{ id: "t", rows: [{ a: 1 }] }] })} />;
 export const element = <AdvancedSearch />;
 `);
 
 run("bun", ["install"], scratch);
 run("bun", ["x", "tsc", "-p", "tsconfig.json"], scratch);
+// Multiplex ships its files as tsc wrote them, so Node must find each import.
+run("node", ["--input-type=module", "-e", ["", "/core", "/tanstack", "/next", "/next/boot"]
+  .map((entry) => `await import("@sheetbase-labs/sheetbase-multiplex${entry}");`).join("")], scratch);
 console.log("\npack smoke passed: all tarballs install and typecheck as a consumer.");
