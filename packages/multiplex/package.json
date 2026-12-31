@@ -1,0 +1,60 @@
+{
+  "name": "@sheetbase-labs/sheetbase-multiplex",
+  "version": "0.12.7",
+  "private": false,
+  "description": "Split panes, tabs and saved layouts for the pages a TanStack Router, TanStack Start or Next app already has.",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sheetbase-labs/sheetbase-components.git",
+    "directory": "packages/multiplex"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "type": "module",
+  "sideEffects": ["**/*.css"],
+  "exports": {
+    ".": "./dist-lib/index.js",
+    "./core": "./dist-lib/core/index.js",
+    "./tanstack": "./dist-lib/tanstack.js",
+    "./next": "./dist-lib/next.js",
+    "./next/boot": "./dist-lib/next-boot.js",
+    "./styles.css": "./dist-lib/styles.css"
+  },
+  "files": ["dist-lib", "README.md", "LICENSE"],
+  "packageManager": "bun@1.3.5",
+  "scripts": {
+    "build": "bun run build:lib",
+    "build:lib": "rm -rf dist-lib && tsc -p tsconfig.build.json && cp src/styles.css dist-lib/styles.css",
+    "build:examples": "bun run build:lib && bun run --filter 'example-*' build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test"
+  },
+  "peerDependencies": {
+    "@tanstack/react-router": ">=1.130.0",
+    "next": ">=15.0.0",
+    "react": ">=19.0.0",
+    "react-dom": ">=19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-router": { "optional": true },
+    "next": { "optional": true }
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@tanstack/react-router": "^1.172.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "jsdom": "^31.3.0",
+    "next": "^16.5.3",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.7"
+  }
+}

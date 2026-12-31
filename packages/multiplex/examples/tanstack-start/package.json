@@ -1,0 +1,22 @@
+{
+  "name": "example-tanstack-start",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build && tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@tanstack/react-router": "^1.172.1",
+    "@tanstack/react-start": "^1.170.3",
+    "example-notes": "workspace:*",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "@sheetbase-labs/sheetbase-multiplex": "workspace:*"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.0",
+    "vite": "^8.4.6"
+  }
+}
