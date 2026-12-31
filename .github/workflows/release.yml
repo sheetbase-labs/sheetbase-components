@@ -1,9 +1,10 @@
 name: Release
 
-# Publishes the seven libraries to GitHub Packages (private, scoped to
+# Publishes the eight libraries to GitHub Packages (private, scoped to
 # `sheetbase-labs`) in dependency order when a v* tag lands, and attaches the
 # `sheetbase-studio` binaries (five platforms, with SHA-256 checksums) to the
-# tag's GitHub release.
+# tag's GitHub release. Multiplex's tarball goes on the release too: GitHub
+# Packages asks everyone to sign in, and a release link does not.
 #
 # Auth is the built-in Actions token — `permissions: packages: write` plus
 # `NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` — so there is no long-lived
@@ -68,9 +69,19 @@ jobs:
 
       - name: Publish in dependency order (private, GitHub Packages)
         run: |
-          for pkg in shared table advanced-search explorer schema-editor rules-engine studio; do
+          for pkg in shared table advanced-search explorer schema-editor rules-engine studio multiplex; do
             (cd "packages/$pkg" && bun publish --access restricted)
           done
+
+      - name: Pack multiplex for the release
+        working-directory: packages/multiplex
+        run: bun pm pack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: multiplex-package
+          path: packages/multiplex/*.tgz
+          if-no-files-found: error
 
   binaries:
     name: Studio binary (${{ matrix.target }})
@@ -126,6 +137,11 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: multiplex-package
+          path: package
+
       - name: Package (tar.gz for Linux/macOS, zip for Windows) with checksums
         working-directory: dist
         run: |
@@ -144,5 +160,5 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md."
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber dist/*.tar.gz dist/*.zip dist/SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber dist/*.tar.gz dist/*.zip dist/SHA256SUMS.txt package/*.tgz
 

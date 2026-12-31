@@ -61,6 +61,10 @@ jobs:
         working-directory: packages/studio
         run: bun run build && bun run build:lib
 
+      - name: Build multiplex library
+        working-directory: packages/multiplex
+        run: bun run build:lib
+
       - name: Pack smoke — tarballs install + typecheck as a consumer
         run: node scripts/pack-smoke.mjs --skip-build
 
@@ -174,6 +178,32 @@ jobs:
       - name: Run Playwright (layout at phone → wall sizes)
         working-directory: packages/studio
         run: bunx playwright test --project=chromium
+
+  multiplex-e2e:
+    name: Multiplex Playwright (chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install
+        run: bun install
+
+      - name: Build the library and both example apps
+        working-directory: packages/multiplex
+        run: bun run build:examples
+
+      - name: Install Playwright browsers
+        working-directory: packages/multiplex
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run Playwright (TanStack Start and Next)
+        working-directory: packages/multiplex
+        run: bunx playwright test
 
   # Pull requests build and smoke-test the Linux binary only. macOS and
   # Windows minutes cost 10x and 2x on private repos, so the other platforms
