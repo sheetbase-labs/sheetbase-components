@@ -19,6 +19,7 @@ export interface GridCellHandlers {
   pointerDown(point: GridPoint, event: React.PointerEvent<HTMLDivElement>): void;
   pointerEnter(point: GridPoint): void;
   doubleClick(point: GridPoint): void;
+  contextMenu(point: GridPoint, event: React.MouseEvent<HTMLDivElement>): void;
   badgeClick(address: string, writeState: GridCellWriteState, event: React.MouseEvent<HTMLButtonElement>): void;
 }
 
@@ -108,6 +109,7 @@ export const GridCell = memo(function GridCell(props: GridCellProps) {
       onPointerDown={(event) => handlers.current?.pointerDown(point, event)}
       onPointerEnter={() => handlers.current?.pointerEnter(point)}
       onDoubleClick={() => handlers.current?.doubleClick(point)}
+      onContextMenu={(event) => handlers.current?.contextMenu(point, event)}
     >
       {loading ? <span className="loading-placeholder" /> : cellState?.state === "diff" ? <span className="cell-diff">
         {cellState.before !== undefined && <del>{cellState.before}</del>}
