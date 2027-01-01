@@ -27,20 +27,20 @@ for (const pkg of packages) {
   const name = JSON.parse(text).name;
   console.log(`${name}: ${JSON.parse(text).version} → ${next}`);
 }
-// The Python package (python/) rides the same release line, and multiplex's
-// README gives the link to its tarball on the GitHub release.
+// The Python package (python/) rides the same release line, and the
+// READMEs give the links to the tarballs on the GitHub release.
 for (const [file, pattern, replacement] of [
-  [
-    join(root, "packages", "multiplex", "README.md"),
-    /download\/v[^/]+\/sheetbase-labs-sheetbase-multiplex-.+\.tgz/,
-    `download/v${next}/sheetbase-labs-sheetbase-multiplex-${next}.tgz`,
-  ],
+  ...["README.md", "packages/table/README.md", "packages/multiplex/README.md"].map((file) => [
+    join(root, file),
+    /download\/v[^/\s]+\/(sheetbase-labs-sheetbase-[a-z-]+)-\d\S*\.tgz/g,
+    `download/v${next}/$1-${next}.tgz`,
+  ]),
   [join(root, "python", "pyproject.toml"), /^version = "[^"]+"/m, `version = "${next}"`],
   [join(root, "python", "src", "sheetbase", "__init__.py"), /^__version__ = "[^"]+"/m, `__version__ = "${next}"`],
 ]) {
   const text = readFileSync(file, "utf8");
   const bumped = text.replace(pattern, replacement);
-  if (!pattern.test(text)) throw new Error(`${file}: no version line found`);
+  if (text.search(pattern) < 0) throw new Error(`${file}: no version line found`);
   writeFileSync(file, bumped);
   console.log(`${file.slice(root.length + 1)} → ${next}`);
 }

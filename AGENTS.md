@@ -27,7 +27,7 @@ bun run dev:api     # example HTTP adapter on :8787 (paged demo + explorer remot
 `packages/explorer` also has `bun run budget` and `bun run bench`.
 
 ```bash
-bun run pack:smoke  # pack all eight libs, install + typecheck as an external consumer
+bun run pack:smoke  # pack all eight libs as the release carries them, install from links + typecheck as an external consumer
 ```
 
 `packages/multiplex`: `bun run build:examples && bun run test:e2e` runs every journey on both example apps.
@@ -91,4 +91,4 @@ python/                   sheetbase-studio: Ibis backend, `sheetbase serve`, not
 - `@sheetbase-labs/sheetbase-shared` is externalized from the table library build; consumers must install both packages.
 - Studio tests need no browser: the DuckDB compiler runs against native DuckDB (`@duckdb/node-api`). In the browser DuckDB-WASM can't download extensions offline, so ingestion uses CSV (built in) and JS parsers — don't switch row loading back to `read_json`.
 - Ibis 12 breaks with sqlglot ≥ 28; `python/pyproject.toml` pins it.
-- Packages publish to npm in lockstep (`docs/publishing.md`). `bun pm pack` rewrites `workspace:*` to real versions; peers are `react`, `react-dom`, and `@tanstack/react-virtual` (table only — it is externalized, never put it back in `dependencies`).
+- Packages release in lockstep to GitHub Packages (needs a token) and as tarballs on the GitHub release (does not); see `docs/publishing.md`. `bun pm pack` rewrites `workspace:*` to real versions; peers are `react`, `react-dom`, and `@tanstack/react-virtual` (table only — it is externalized, never put it back in `dependencies`).
