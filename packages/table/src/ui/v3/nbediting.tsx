@@ -83,6 +83,7 @@ const render = (theme: "light" | "dark") => (
     <style>{designCss}</style>
     <Spreadsheet
     theme={theme}
+    showSelection="always"
     initialData={data}
     initialState={{
       data,
