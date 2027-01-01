@@ -10,6 +10,8 @@ export type CellChange = Readonly<{
 
 export type ColumnWidthChange = Readonly<{
   column: number;
+  /** The resized field, which may since have moved to another position. */
+  fieldId?: string;
   before: number;
   after: number;
 }>;
@@ -132,7 +134,7 @@ export function applyWorksheetMutation(
 
 export function applyColumnWidthMutation(
   widths: readonly number[],
-  mutation: GridMutation,
+  mutation: Pick<GridMutation, "columnWidths">,
   direction: "forward" | "backward" = "forward",
 ): number[] {
   if (mutation.columnWidths.length === 0) return [...widths];

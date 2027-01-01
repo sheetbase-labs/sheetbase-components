@@ -48,33 +48,29 @@ export function orderColumnsById<T extends { id: string }>(
  * slack to the last visible column; `"all"` shares it equally across visible
  * columns. Hidden columns (`width === 0`) stay hidden. When the columns already
  * overflow `available` (or nothing is available), the configured widths win —
- * stretching never shrinks a column below its configured width.
+ * stretching never shrinks a column below its configured width, nor takes it
+ * past its `maxWidths` entry: what a full column cannot take goes to the others.
  */
 export function stretchColumnWidths(
   widths: readonly number[],
   available: number,
   mode: ColumnStretch,
+  maxWidths: readonly (number | undefined)[] = [],
 ): number[] {
-  if (mode === "none" || widths.length === 0 || !(available > 0)) return [...widths];
-  const base = widths.reduce((sum, width) => sum + width, 0);
-  const slack = available - base;
-  if (!(slack > 0)) return [...widths];
   const next = [...widths];
-  if (mode === "last") {
-    for (let index = next.length - 1; index >= 0; index -= 1) {
-      if (next[index] > 0) {
-        next[index] += slack;
-        return next;
-      }
+  if (mode === "none" || widths.length === 0 || !(available > 0)) return next;
+  let slack = available - widths.reduce((sum, width) => sum + width, 0);
+  const room = (index: number) => Math.max(0, (maxWidths[index] ?? Number.POSITIVE_INFINITY) - next[index]);
+  let open = next.flatMap((width, index) => width > 0 && room(index) > 0 ? [index] : []);
+  while (slack > 0.01 && open.length > 0) {
+    const takers = mode === "last" ? open.slice(-1) : open;
+    const each = slack / takers.length;
+    for (const index of takers) {
+      const taken = Math.min(each, room(index));
+      next[index] += taken;
+      slack -= taken;
     }
-    return next;
+    open = open.filter((index) => room(index) > 0);
   }
-  const visible = next.reduce<number[]>((indices, width, index) => {
-    if (width > 0) indices.push(index);
-    return indices;
-  }, []);
-  if (visible.length === 0) return next;
-  const each = slack / visible.length;
-  for (const index of visible) next[index] += each;
   return next;
 }

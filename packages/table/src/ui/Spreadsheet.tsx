@@ -75,6 +75,8 @@ import { adoptCreatedRecords, historyEntry, replayCells, type HistoryEntry } fro
 import { buildGridView, holdGridView, rowOffsetTable, viewCellKey, viewDisplayRow, viewQuerySignature, viewSourceRow, type GridView, type HeldGridView } from "../grid/view";
 import { resolveConditionalFormat, type ConditionalFormatRule } from "../grid/conditional-formatting";
 import { booleanCellValue, columnDisplayDefaults, formatCellDisplay } from "./column-display";
+import { clampColumnWidth, columnMover, columnWidthLimits, moveColumnFormats, reconcileColumnSizing, sameColumnIds, type FormatSpan, type SpreadsheetColumn, type SpreadsheetColumnWidthChange } from "./column-sizing";
+import { measureColumnWidths, type ColumnContent, type MeasuredText } from "./measure-columns";
 import {
   buildCellChanges,
   planRowStructure,
@@ -116,6 +118,8 @@ import { stretchColumnWidths, type ColumnStretch } from "./column-layout";
 import { composeFormulaNormalizer, type SpreadsheetFormulaEngine } from "./formula-engine";
 
 const DEFAULT_COLUMN_HEADER_HEIGHT = 31;
+/** Cells `width: "auto"` fits at once; a bigger grid waits for a pause in editing. */
+const FIT_AT_ONCE_CELLS = 5_000;
 /** Cells per frame slice for large pastes; keeps the viewport responsive while pasting. */
 /** Most rows one paste may add beyond the sheet's current end. */
 const MAX_PASTE_GROWTH_ROWS = 100_000;
@@ -124,6 +128,8 @@ const PASTE_CHUNK_CELLS = 20_000;
 const DEFAULT_ROW_HEADER_WIDTH = 50;
 const defaultQuery: DatasetQuery = {};
 const noCells: ReadonlyMap<string, string> = new Map();
+const noColumns: ReadonlySet<number> = new Set();
+const noFieldIds: readonly (string | undefined)[] = [];
 
 export type SpreadsheetSelection = {
   address: string;
@@ -325,7 +331,15 @@ export type SpreadsheetProps = {
   computedColumns?: ReadonlySet<number>;
   frozenRows?: number;
   frozenColumns?: number;
+  /** Widths by position for columns seen for the first time. `columns` sets widths by field and can change later. */
   initialColumnWidths?: readonly number[];
+  /**
+   * Live column settings, matched by field id. Changing them, or showing,
+   * hiding and reordering columns through `fieldIds`, needs no new `key`:
+   * widths, painted formats, the selection and an open editor follow their
+   * field. Supply the moved cells with the same update (see `replaceData`).
+   */
+  columns?: readonly SpreadsheetColumn[];
   /** Per-row initial heights by index; absent entries (or the whole prop) mean automatic height. */
   initialRowHeights?: readonly number[];
   /** Default row height in px; omitted means the theme's `--row-height` (v3: 28, default: 31). */
@@ -452,7 +466,8 @@ export type SpreadsheetProps = {
   onColumnMove?(from: number, to: number): void;
   onColumnVisibilityChange?(fieldId: string, visible: boolean): void;
   onFrozenColumnsChange?(count: number): void;
-  onColumnWidthsChange?(widths: readonly number[]): void;
+  /** A person resized or fitted a column, or undid that. `change` names the column. */
+  onColumnWidthsChange?(widths: readonly number[], change?: SpreadsheetColumnWidthChange): void;
   onRowHeightsChange?(heights: readonly number[]): void;
   /** "host": the host supplies computed values for formula cells; the engine renders "=" inputs as inert text and never evaluates them. Default "client". */
   calculationAuthority?: CalculationAuthority;
@@ -566,10 +581,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   columnCount = 18,
   fieldColumns: _fieldColumns = new Set(),
   calculationAuthority = "client",
-  computedColumns = new Set(),
+  computedColumns = noColumns,
   frozenRows: initialFrozenRows = 0,
   frozenColumns: initialFrozenColumns = 0,
   initialColumnWidths,
+  columns,
   initialRowHeights,
   defaultRowHeight: defaultRowHeightProp,
   headerHeight = DEFAULT_COLUMN_HEADER_HEIGHT,
@@ -590,7 +606,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   beforeCellsChange,
   onViewportChange,
   bindingResolver,
-  fieldIds = [],
+  fieldIds = noFieldIds,
   query = defaultQuery,
   onQueryChange,
   onSortChange,
@@ -636,6 +652,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   onRowsRemoved,
 }, forwardedRef) {
   const viewportRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   // The last-built imperative handle, so `onReady` can hand it to a host that
   // owns no ref.
   const handleRef = useRef<SpreadsheetHandle | null>(null);
@@ -750,9 +767,68 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   /** In-flight drag-move: the grabbed range, the cell the drag started on, and the latest (clamped) drop origin. */
   const moveDrag = useRef<{ range: { top: number; left: number; bottom: number; right: number }; origin: GridPoint; target: GridPoint } | null>(null);
   const [movePreview, setMovePreview] = useState<{ top: number; left: number; bottom: number; right: number } | null>(null);
-  const [columnWidths, setColumnWidths] = useState<number[]>(() => initialState
-    ? [...initialState.columnWidths]
-    : Array.from({ length: columnCount }, (_, index) => initialColumnWidths?.[index] ?? (index < 7 ? 170 : 140)));
+  // Widths belong to fields, so they are reconciled with the host's columns
+  // during render: a shown, hidden or moved column never paints with another
+  // column's width.
+  const columnIds = Array.from({ length: columnCount }, (_, column) => fieldIds[column] ?? datasetHeader?.fields.find((field) => field.column === column)?.id);
+  // Hosts often build `columns` inline; only a change in what it says matters.
+  const columnsKey = JSON.stringify(columns ?? []);
+  const columnSettings = useMemo(() => new Map((JSON.parse(columnsKey) as SpreadsheetColumn[]).map((column) => [column.id, column])), [columnsKey]);
+  const settingsFor = (column: number) => columnSettings.get(columnIds[column] ?? "");
+  const sizingInput = {
+    ids: columnIds,
+    columns,
+    initialWidth: (column: number) => initialColumnWidths?.[column] ?? (column < 7 ? 170 : 140),
+  };
+  const [columnSizing, setColumnSizing] = useState(() => reconcileColumnSizing(undefined, {
+    ...sizingInput,
+    initialWidth: (column) => initialState?.columnWidths[column] ?? sizingInput.initialWidth(column),
+  }));
+  const [hiddenFormats, setHiddenFormats] = useState<ReadonlyMap<string, readonly FormatSpan[]>>(() => new Map());
+  /** Focus was in the grid when its columns changed, perhaps on a cell or editor that is about to go. */
+  const refocus = useRef(false);
+  const nextSizing = reconcileColumnSizing(columnSizing, sizingInput);
+  if (nextSizing !== columnSizing) {
+    setColumnSizing(nextSizing);
+    if (!sameColumnIds(columnSizing.ids, columnIds)) {
+      refocus.current = typeof document !== "undefined" && Boolean(viewportRef.current?.contains(document.activeElement));
+      const moveColumn = columnMover(columnSizing.ids, columnIds);
+      const follow = (point: GridPoint): GridPoint => ({ row: point.row, column: moveColumn(point.column) ?? Math.max(0, Math.min(point.column, columnCount - 1)) });
+      setSelection((current) => ({ anchor: follow(current.anchor), focus: follow(current.focus) }));
+      setCopyRange(undefined);
+      const moved = moveColumnFormats(formats, new RangeStore<CellFormat>(), columnSizing.ids, columnIds, hiddenFormats);
+      setFormats(moved.formats);
+      setHiddenFormats(moved.hidden);
+      if (editing) {
+        const column = moveColumn(editing.column);
+        // The edited column is gone: drop the draft, or its closing blur would
+        // save it into whichever column took its place.
+        if (column === undefined) { editEnded.current = true; setEditing(null); }
+        else if (column !== editing.column) setEditing({ row: editing.row, column });
+      }
+    }
+  }
+  useIsomorphicLayoutEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    if (!viewportRef.current?.contains(document.activeElement)) viewportRef.current?.focus({ preventScroll: true });
+  }, [columnSizing.ids]);
+  const columnWidths = columnSizing.widths;
+  const setColumnWidths = useCallback((update: (widths: readonly number[]) => readonly number[]) => setColumnSizing((current) => {
+    const widths = update(current.widths);
+    return widths === current.widths || widths.every((width, index) => width === current.widths[index]) ? current : { ...current, widths };
+  }), []);
+  /** A hand resize wins over `width: "auto"` until the host changes the width; fitting hands it back. */
+  const pinColumn = (column: number, pin: boolean) => {
+    const id = columnIds[column];
+    if (id === undefined) return;
+    setColumnSizing((current) => {
+      if (current.pinned.has(id) === pin) return current;
+      const pinned = new Set(current.pinned);
+      if (pin) pinned.add(id); else pinned.delete(id);
+      return { ...current, pinned };
+    });
+  };
   const [rowHeights, setRowHeights] = useState<number[]>(() => initialState?.rowHeights
     ? [...initialState.rowHeights]
     : Array.from({ length: rowCount }, (_, row) => initialRowHeights?.[row] ?? defaultRowHeight));
@@ -778,8 +854,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // Widths the renderer lays out: configured widths, or their stretched fill of
   // the container. A hand resize and every host callback keep the base widths.
   const renderColumnWidths = useMemo(
-    () => stretchColumnWidths(columnWidths, viewportWidth - rowHeaderWidthResolved, stretch),
-    [columnWidths, rowHeaderWidthResolved, stretch, viewportWidth],
+    () => stretchColumnWidths(columnWidths, viewportWidth - rowHeaderWidthResolved, stretch, columnSizing.ids.map((id) => columnSettings.get(id ?? "")?.maxWidth)),
+    [columnSettings, columnSizing.ids, columnWidths, rowHeaderWidthResolved, stretch, viewportWidth],
   );
   // The theme's `--row-height` is measured after mount, so rows seeded with
   // the fallback are re-baked once the real height arrives. Explicit heights
@@ -1415,6 +1491,17 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     return field?.writable !== false;
   }, [fieldByColumn, readOnly, readOnlyRows, sourceRowOf]);
 
+  /** Column width steps name their field, so they still find it after columns moved. */
+  const applyWidthHistory = useCallback((mutation: GridMutation, direction: "forward" | "backward" = "forward") => {
+    for (const change of mutation.columnWidths) {
+      const column = change.fieldId === undefined ? change.column : columnSizing.ids.indexOf(change.fieldId);
+      if (column < 0) continue;
+      const next = applyColumnWidthMutation(columnWidths, { ...mutation, columnWidths: [{ ...change, column }] }, direction);
+      setColumnWidths(() => next);
+      onColumnWidthsChange?.(next, { column, fieldId: change.fieldId, width: next[column] });
+    }
+  }, [columnSizing.ids, columnWidths, onColumnWidthsChange, setColumnWidths]);
+
   const replay = useCallback((direction: "undo" | "redo") => {
     const from = direction === "undo" ? past : future;
     const to = direction === "undo" ? future : past;
@@ -1438,7 +1525,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       const { mutation } = entry;
       const way = direction === "undo" ? "backward" : "forward";
       setFormats((current) => mutationFormat(current, mutation, way));
-      setColumnWidths((current) => applyColumnWidthMutation(current, mutation, way));
+      applyWidthHistory(mutation, way);
       // The audit trail describes an undo as the original change, run backward.
       const audited = direction === "undo"
         ? resolved.cells.map((cell) => ({ address: cell.address, before: cell.after, after: cell.before }))
@@ -1447,7 +1534,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       reportCells(resolved, direction);
       return;
     }
-  }, [beforeCellsChange, controlled, datasetHeader, onMutation, reportCells, rowCount, updateOwnData, worksheet]);
+  }, [applyWidthHistory, beforeCellsChange, controlled, datasetHeader, onMutation, reportCells, rowCount, updateOwnData, worksheet]);
   const undo = useCallback(() => replay("undo"), [replay]);
   const redo = useCallback(() => replay("redo"), [replay]);
 
@@ -1904,16 +1991,75 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     commit(changeGridStructure(data, { axis: "column", index, count, kind }), `${kind === "insert" ? "Insert" : "Delete"} column${count === 1 ? "" : "s"}`, undefined, { emitFieldWrites: false, source: "structure" });
   }, [bound, commit, data, range.left, range.right, readOnly]);
 
-  const autoFitColumn = useCallback((column = selection.focus.column) => {
-    let characters = datasetHeader?.fields.find((field) => field.column === column)?.label.length ?? 1;
-    for (const [address, value] of data) {
-      try { if (parseAddress(address).column === column) characters = Math.max(characters, value.length); } catch { /* Ignore non-cell keys. */ }
-    }
-    const before = columnWidths[column] ?? 140;
-    const after = Math.max(72, Math.min(360, characters * 8 + 28));
-    const mutation = columnWidthMutation({ column, before, after });
-    if (pushHistory(mutation)) { const next = applyColumnWidthMutation(columnWidths, mutation); setColumnWidths(next); onColumnWidthsChange?.(next); }
-  }, [columnWidths, data, datasetHeader, onColumnWidthsChange, pushHistory, selection.focus.column]);
+  /** What a column has to fit: its header and every displayed value. */
+  const columnContent = useCallback((column: number): ColumnContent => {
+    const field = fieldByColumn.get(column);
+    const prefix = columnLabel(column);
+    const values = function* (): Generator<MeasuredText> {
+      if (field?.dataType === "boolean") return;
+      for (const [address, raw] of data) {
+        if (raw === "" || !address.startsWith(prefix)) continue;
+        const row = Number(address.slice(prefix.length)) - 1;
+        if (!Number.isInteger(row)) continue;
+        const point = { row, column };
+        const calculated = raw.startsWith("=") ? displayValue(worksheet, point) : raw;
+        const format = formats.get(point);
+        yield { text: field?.displayText?.(calculated) ?? formatCellDisplay(calculated, format, columnDisplay[column]), bold: (format?.fontWeight ?? 400) >= 600 };
+      }
+    };
+    const computed = Boolean(field?.computed) || computedColumns.has(column);
+    return {
+      coordinate: prefix,
+      label: field?.label ?? prefix,
+      source: field?.source,
+      sourceLabel: field?.sourceLabel,
+      computedMark: showsComputedMark(computed, field?.source, field?.sourceLabel) ? CALC_SOURCE_LABEL : undefined,
+      sortable: fieldIds[column] !== undefined,
+      values: values(),
+    };
+  }, [columnDisplay, computedColumns, data, fieldByColumn, fieldIds, formats, worksheet]);
+
+  const autoFitColumn = (column = selection.focus.column) => {
+    const content = columnContent(column);
+    const [natural] = measureColumnWidths(canvasRef.current, [content]);
+    const width = clampColumnWidth(natural, settingsFor(column), "fit");
+    pinColumn(column, false);
+    if (width === columnWidths[column]) return;
+    const next = [...columnWidths];
+    next[column] = width;
+    setColumnWidths(() => next);
+    onColumnWidthsChange?.(next, { column, fieldId: columnIds[column], width });
+  };
+  const autoFitColumnRef = useRef(autoFitColumn);
+  autoFitColumnRef.current = autoFitColumn;
+
+  // `width: "auto"`: fit before paint, and again whenever the content, the
+  // theme or the fonts change. Not an edit, so no undo step and no callback.
+  const autoColumns = columnSizing.ids.flatMap((id, column) =>
+    id !== undefined && columnSettings.get(id)?.width === "auto" && !columnSizing.pinned.has(id) ? [column] : []).join(",");
+  const [fontsLoaded, setFontsLoaded] = useState(0);
+  useEffect(() => {
+    if (autoColumns === "" || typeof document === "undefined" || !document.fonts?.addEventListener) return;
+    const refit = () => setFontsLoaded((count) => count + 1);
+    document.fonts.addEventListener("loadingdone", refit);
+    return () => document.fonts.removeEventListener("loadingdone", refit);
+  }, [autoColumns]);
+  // The theme, its row height and font loads are dependencies as re-measure triggers.
+  useIsomorphicLayoutEffect(() => {
+    if (autoColumns === "") return;
+    const fitting = autoColumns.split(",").map(Number);
+    const fitColumns = () => {
+      const natural = measureColumnWidths(canvasRef.current, fitting.map(columnContent));
+      setColumnWidths((current) => {
+        const next = [...current];
+        fitting.forEach((column, index) => { next[column] = clampColumnWidth(natural[index], columnSettings.get(columnSizing.ids[column] ?? ""), "fit"); });
+        return next;
+      });
+    };
+    if (data.size <= FIT_AT_ONCE_CELLS) { fitColumns(); return; }
+    const timer = window.setTimeout(fitColumns, 120);
+    return () => window.clearTimeout(timer);
+  }, [autoColumns, columnContent, columnSettings, columnSizing.ids, data.size, defaultRowHeight, fontsLoaded, setColumnWidths, theme]);
 
   // Ctrl+D / Ctrl+R: duplicate the leading edge (top row for down, left
   // column for right — Excel semantics) across the selection through the
@@ -2023,7 +2169,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     deleteRows: (index, count) => changeRows("delete", index, count),
     insertColumns: (index, count) => changeColumns("insert", index, count),
     deleteColumns: (index, count) => changeColumns("delete", index, count),
-    autoFitColumn,
+    autoFitColumn: (column) => autoFitColumnRef.current(column),
     autoFitRow,
     find: findText,
     replaceAll,
@@ -2056,7 +2202,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       setHeldWrites(empty);
       onHeldFieldWritesChange?.([]);
     },
-  }), [annotate, annotations, clearWriteState, emitFieldWrite, onHeldFieldWritesChange, applyFormat, autoFitColumn, autoFitRow, changeColumns, changeRows, clearFilter, columnWidths, data, editActiveInput, findText, finishEdit, formats, frozenColumnCount, frozenRowCount, hydrate, query, replaceData, redo, removeAnnotationAt, replaceAll, rowHeights, scrollCellIntoView, selectCellAddress, selectCellInternal, selection, setFilter, undo, writeActiveCell]);
+  }), [annotate, annotations, clearWriteState, emitFieldWrite, onHeldFieldWritesChange, applyFormat, autoFitRow, changeColumns, changeRows, clearFilter, columnWidths, data, editActiveInput, findText, finishEdit, formats, frozenColumnCount, frozenRowCount, hydrate, query, replaceData, redo, removeAnnotationAt, replaceAll, rowHeights, scrollCellIntoView, selectCellAddress, selectCellInternal, selection, setFilter, undo, writeActiveCell]);
 
   // `onReady` fires once with the handle. It runs after `useImperativeHandle`
   // (both are layout effects) so the handle exists; a later `onReady` identity
@@ -2541,7 +2687,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const startWidth = columnWidths[column];
     let finalWidth = startWidth;
     const onMove = (moveEvent: PointerEvent) => {
-      finalWidth = Math.max(72, Math.min(480, startWidth + moveEvent.clientX - startX));
+      finalWidth = clampColumnWidth(startWidth + moveEvent.clientX - startX, settingsFor(column));
       const width = finalWidth;
       setColumnWidths((current) => {
         if (current[column] === width) return current;
@@ -2552,8 +2698,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     };
     const onUp = () => {
       if (finalWidth !== startWidth) {
-        pushHistory(columnWidthMutation({ column, before: startWidth, after: finalWidth }));
-        const next = [...columnWidths]; next[column] = finalWidth; onColumnWidthsChange?.(next);
+        pinColumn(column, true);
+        pushHistory(columnWidthMutation({ column, fieldId: columnIds[column], before: startWidth, after: finalWidth }));
+        const next = [...columnWidths]; next[column] = finalWidth; onColumnWidthsChange?.(next, { column, fieldId: columnIds[column], width: finalWidth });
       }
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -2567,13 +2714,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     event.preventDefault();
     event.stopPropagation();
     const before = columnWidths[column];
-    const after = Math.max(72, Math.min(480, before + (event.key === "ArrowRight" ? 8 : -8)));
+    const after = clampColumnWidth(before + (event.key === "ArrowRight" ? 8 : -8), settingsFor(column));
     if (after === before) return;
     const next = [...columnWidths];
     next[column] = after;
-    setColumnWidths(next);
-    pushHistory(columnWidthMutation({ column, before, after }));
-    onColumnWidthsChange?.(next);
+    setColumnWidths(() => next);
+    pinColumn(column, true);
+    pushHistory(columnWidthMutation({ column, fieldId: columnIds[column], before, after }));
+    onColumnWidthsChange?.(next, { column, fieldId: columnIds[column], width: after });
   };
 
   const resizeRowWithKeys = (row: number, event: React.KeyboardEvent) => {
@@ -2751,7 +2899,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       event.currentTarget.style.setProperty("--sheet-scroll-left", `${event.currentTarget.scrollLeft}px`);
     }}
   >
-    <div className="grid-canvas" style={{ width: contentWidth, height: contentHeight, backgroundSize: `140px ${defaultRowHeight}px` }}>
+    <div ref={canvasRef} className="grid-canvas" style={{ width: contentWidth, height: contentHeight, backgroundSize: `140px ${defaultRowHeight}px` }}>
       {renderRows.flatMap((row) => renderColumns.map(({ index: column }) => {
         const point = { row, column };
         // Displayed rows resolve to the stored row that owns the value.
@@ -2988,7 +3136,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             applyQuery({ ...query, sort: next ? [...otherSorts, { fieldId, direction: next }] : otherSorts });
           }}
         >{query.sort?.find((sort) => sort.fieldId === fieldIds[column])?.direction === "asc" ? "▲" : query.sort?.find((sort) => sort.fieldId === fieldIds[column])?.direction === "desc" ? "▼" : "↕"}</button>}
-        <hr className="column-resizer" aria-orientation="vertical" aria-label={`Resize column ${columnLabel(column)}`} aria-valuenow={columnWidths[column]} aria-valuemin={72} aria-valuemax={480} tabIndex={0} onPointerDown={(event) => resizeColumn(column, event)} onKeyDown={(event) => resizeColumnWithKeys(column, event)} onDoubleClick={(event) => { event.stopPropagation(); autoFitColumn(column); }} />
+        <hr className="column-resizer" aria-orientation="vertical" aria-label={`Resize column ${columnLabel(column)}`} aria-valuenow={columnWidths[column]} aria-valuemin={columnWidthLimits(settingsFor(column)).min} aria-valuemax={columnWidthLimits(settingsFor(column)).max} tabIndex={0} onPointerDown={(event) => resizeColumn(column, event)} onKeyDown={(event) => resizeColumnWithKeys(column, event)} onDoubleClick={(event) => { event.stopPropagation(); autoFitColumn(column); }} />
       </div>);
       })}
 
