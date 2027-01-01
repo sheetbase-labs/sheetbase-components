@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.13.2] — 2027-01-01
+
+### Fixed
+
+- **Table and explorer**: a new Vite app builds with them installed. Their workers were looked for at the root of the host app instead of beside the library.
+
 ## [0.13.1] — 2027-01-01
 
 ### Added

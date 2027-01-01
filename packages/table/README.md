@@ -55,8 +55,8 @@ No account or token is needed. The table comes with the shared package it is bui
 
 ```sh
 npm install \
-  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz \
-  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-table-0.13.1.tgz
+  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz \
+  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz
 ```
 
 ```tsx
