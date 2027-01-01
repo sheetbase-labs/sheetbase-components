@@ -167,3 +167,17 @@ test("formulas follow the cells the host passes in", async ({ page }) => {
   await press(page, "Remove first row");
   await expect(cell(page, "A1")).toHaveText("20");
 });
+
+test("a new row typed while sorted is kept, and undo finds it wherever it sorts", async ({ page }) => {
+  const shown = page.getByTestId("shown-rows");
+  await press(page, "Sort volume");
+  await expect(shown).toHaveText("s2 s3 s1 s4");
+  await page.locator(".append-row").click();
+  await page.keyboard.type("Typed");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("last-change")).toHaveText("edit: new row.name=Typed");
+  await expect(shown).toHaveText("new1 s2 s3 s1 s4");
+  await expect(cell(page, "A1")).toHaveText("Typed");
+  await page.keyboard.press("Control+z");
+  await expect(page.getByTestId("last-change")).toHaveText("undo: new1.name=");
+});
