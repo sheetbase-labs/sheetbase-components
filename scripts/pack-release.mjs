@@ -5,6 +5,7 @@
  *
  * Usage: node scripts/pack-release.mjs <out-dir>   (after `bun run build:lib`)
  */
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { packForRelease } from "./lib/pack.mjs";
 
@@ -13,4 +14,5 @@ if (!out) {
   console.error("usage: node scripts/pack-release.mjs <out-dir>");
   process.exit(1);
 }
-packForRelease(resolve(out));
+const { version } = JSON.parse(readFileSync(new URL("../packages/shared/package.json", import.meta.url), "utf8"));
+packForRelease(resolve(out), `https://github.com/sheetbase-labs/sheetbase-components/releases/download/v${version}`);

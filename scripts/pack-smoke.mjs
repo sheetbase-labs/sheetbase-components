@@ -11,7 +11,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { packForRelease } from "./lib/pack.mjs";
@@ -28,7 +28,7 @@ if (!skipBuild) run("bun", ["run", "build:lib"]);
 // Outside the repo: Next will not build an app that sits in node_modules.
 const scratch = mkdtempSync(join(tmpdir(), "sheetbase-pack-smoke-"));
 const tarballs = join(scratch, "tarballs");
-const packed = packForRelease(tarballs);
+mkdirSync(tarballs);
 
 // Serve them as the release does. A process of its own, because the installs
 // below block this one.
@@ -44,10 +44,12 @@ process.on("exit", () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 const [port] = await once(server.stdout, "data");
-const link = (file) => `http://127.0.0.1:${String(port).trim()}/${file}`;
+const baseUrl = `http://127.0.0.1:${String(port).trim()}`;
+const packed = packForRelease(tarballs, baseUrl);
 
-// A scratch consumer: real peers + every link, and no overrides, so a sibling
-// that still pointed at a registry would fail the install.
+// A scratch consumer: real peers, and links to only the packages that no other
+// package brings in. The rest have to arrive by themselves.
+const broughtIn = ["shared", "table", "advanced-search", "explorer"].map((pkg) => `@sheetbase-labs/sheetbase-${pkg}`);
 const deps = {
   react: "^19.1.0",
   "react-dom": "^19.1.0",
@@ -55,7 +57,7 @@ const deps = {
   // Multiplex's optional peers, one for each of its routers.
   "@tanstack/react-router": "^1.172.1",
   next: "^16.5.3",
-  ...Object.fromEntries(packed.map(({ name, file }) => [name, link(file)])),
+  ...Object.fromEntries(packed.filter(({ name }) => !broughtIn.includes(name)).map(({ name, file }) => [name, `${baseUrl}/${file}`])),
 };
 writeFileSync(join(scratch, "package.json"), JSON.stringify({
   name: "pack-smoke-consumer",
@@ -134,6 +136,10 @@ export default function Page() {
 writeFileSync(join(scratch, "next.config.mjs"), "export default { typescript: { ignoreBuildErrors: true } };");
 
 run("bun", ["install"], scratch);
+// One copy of each: a second copy of shared would have its own React context.
+const copies = readdirSync(join(scratch, "node_modules"), { recursive: true })
+  .filter((path) => /(^|\/)@sheetbase-labs\/[^/]+$/.test(path));
+if (copies.length !== packed.length) throw new Error(`expected one copy of each package, found:\n${copies.join("\n")}`);
 run("bun", ["x", "tsc", "-p", "tsconfig.json"], scratch);
 run("node", ["node_modules/vite/bin/vite.js", "build"], scratch);
 run("node", ["node_modules/next/dist/bin/next", "build"], scratch);
