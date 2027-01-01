@@ -10,12 +10,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 - **Table**: `data` and `onCellsChange` let the host own the cells. The grid shows what `data` holds and proposes every change, undo and redo included (sources `"undo"` and `"redo"`). The selection and an open editor follow their record when the host adds, removes or reorders rows.
 - **Table**: `viewUpdates="on-query"` keeps a local sort and filter still while cells are edited, `refreshView()` on the handle reapplies them, and `onViewChange` reports which records are shown.
+- **Table**: `rowMenu` and `columnMenu` let the host choose what the menus hold: `false` turns one off, and a function gets the default items and returns the ones to show. Right-click on a cell opens the row menu.
+- **Table**: `onSelectionChange` also reports `top`, `left`, `bottom`, `right`, the selected records as `rowIds`, and whether the grid is in use as `active`. `keepSelectionWithin` names outside controls that count as using it.
+
+### Changed
+
+- **Table**: the selection is drawn only while the grid is in use, so a page that opens with a grid no longer shows a chosen cell. `showSelection="always"` keeps the old look.
+- **Table**: insert, delete, auto-fit and hide in the row menu act on every selected row.
+- **Table**: `onSelectionChange` fires when the selection changes and no longer when only the callback does.
 
 ### Fixed
 
 - **Table**: undo and redo in a grid with record ids follow the record and field. They used to write to the old address, which was the wrong record once rows had been added, removed or reordered.
 - **Table**: a value typed into the append row of a sorted or filtered grid is kept. It used to be dropped without a word.
 - **Table**: a sorted or filtered grid no longer redraws without end when the host builds a new `datasetHeader` on every render and keeps the reported selection in state.
+- **Table**: the Menu key and Shift+F10 open the menu under the active column's header, or the row menu when whole rows are selected. It used to open near the top left of the window.
+- **Table**: menus stay inside the window, and typing in the column menu's filter no longer reaches the grid.
+- **Table**: deleting several rows, or inserting after a row, under a local sort or filter acts on the records on screen.
 
 ## [0.13.3] — 2027-01-01
 
