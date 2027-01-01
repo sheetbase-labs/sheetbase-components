@@ -95,6 +95,62 @@ export function buildGridView(config: GridViewConfig): GridView | undefined {
   return { rows, indexOf: new Map(rows.map((row, index) => [row, index] as const)) };
 }
 
+/** A view kept still while cells change, and what it was built from. */
+export type HeldGridView = Readonly<{
+  signature: string;
+  /** Record id per source row when the view was built or last remapped. */
+  recordIds: readonly (string | undefined)[];
+  view: GridView | undefined;
+}>;
+
+/**
+ * Everything about a query that decides a local view: its clauses, and which of
+ * their fields have a column to read. Equal text means the same order and
+ * filter, whatever the object identity.
+ */
+export function viewQuerySignature(query: DatasetQuery, columnFor: GridViewConfig["columnFor"]): string {
+  const { sort = [], filters = [], filterLogic = "and", filterTree } = query;
+  const fields = [
+    ...sort.map((clause) => clause.fieldId),
+    ...filters.map((clause) => clause.fieldId),
+    ...(filterTree ? collectTreeFields(filterTree) : []),
+  ];
+  return JSON.stringify([sort, filters, filterLogic, filterTree, fields.map((field) => columnFor(field) !== undefined)]);
+}
+
+/**
+ * Keep the previous view unless the query or the set of records changed. When
+ * the same records have only moved to other rows, each one keeps its place on
+ * screen and the view is remapped to where it is now.
+ */
+export function holdGridView(
+  previous: HeldGridView | undefined,
+  signature: string,
+  recordIds: readonly (string | undefined)[],
+  build: () => GridView | undefined,
+): HeldGridView {
+  if (!previous || previous.signature !== signature) return { signature, recordIds, view: build() };
+  const before = previous.recordIds;
+  const length = Math.max(before.length, recordIds.length);
+  let moved = false;
+  for (let row = 0; row < length && !moved; row += 1) moved = before[row] !== recordIds[row];
+  if (!moved) return previous;
+
+  const rowByRecord = new Map<string, number>();
+  recordIds.forEach((recordId, row) => { if (recordId !== undefined) rowByRecord.set(recordId, row); });
+  const known = new Set(before.filter((recordId) => recordId !== undefined));
+  const sameRecords = known.size === rowByRecord.size && [...rowByRecord.keys()].every((recordId) => known.has(recordId));
+  if (!sameRecords) return { signature, recordIds, view: build() };
+
+  const shown = previous.view ? previous.view.rows : before.map((_, row) => row);
+  const rows = shown.flatMap((row) => {
+    const recordId = before[row];
+    const next = recordId === undefined ? undefined : rowByRecord.get(recordId);
+    return next === undefined ? [] : [next];
+  });
+  return { signature, recordIds, view: { rows, indexOf: new Map(rows.map((row, index) => [row, index] as const)) } };
+}
+
 /**
  * Display-space row offset table (prefix sums of the displayed row heights).
  * `offsets[n]` is the top of display row `n`; the final entry is the full

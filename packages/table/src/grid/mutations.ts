@@ -151,3 +151,16 @@ export function mutationFormat(
   if (!mutation.formats) return current;
   return (direction === "forward" ? mutation.formats.after : mutation.formats.before).clone();
 }
+
+/** The cell changes that turn one set of cells into another. */
+export function diffCells(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): CellChange[] {
+  const changes: CellChange[] = [];
+  for (const [address, value] of after) {
+    const previous = before.get(address);
+    if (previous !== value) changes.push({ address, before: previous, after: value });
+  }
+  for (const [address, value] of before) {
+    if (!after.has(address)) changes.push({ address, before: value });
+  }
+  return changes;
+}
