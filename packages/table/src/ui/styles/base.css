@@ -1,9 +1,5 @@
-:root { --text-size: 12px; --meta-size: 11px; --font-sans: "Instrument Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; --font-mono: "Roboto Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-family: var(--font-sans); color: var(--text); background: var(--app); font-synthesis: none; }
-* { box-sizing: border-box; }
-body { margin: 0; min-width: 1080px; }
-button, input { font: inherit; color: inherit; }
-button { border: 0; background: transparent; cursor: pointer; }
-.stage { min-height: 100vh; padding: 44px; display: grid; place-items: center; }
+/* Every rule in these files is limited to `.sheetbase-scope` at build time (scripts/scope-css.mjs). */
+button { border: 0; background: transparent; }
 .table-layout { width: min(1600px, calc(100vw - 88px)); height: min(930px, calc(100vh - 88px)); min-height: 680px; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--app); border: 1px solid var(--border-strong); border-radius: 13px; box-shadow: var(--shadow); font-size: var(--text-size); }
 .table-layout-top:empty { display: none; }
 .table-layout-content { min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -64,6 +60,10 @@ button { border: 0; background: transparent; cursor: pointer; }
 .query-status { height: 52px; display: flex; align-items: center; gap: 10px; padding-left: 14px; border-bottom: 1px solid var(--border); color: var(--muted); }
 .query-status span { background: var(--text); color: var(--panel); border-radius: 16px; padding: 6px 11px; }
 .spreadsheet { position: relative; min-width: 0; min-height: 0; overflow: auto; outline: none; background: var(--grid-frame-surface, var(--canvas)); cursor: cell; user-select: none; overscroll-behavior: contain; border-top: var(--grid-frame-width, 0px) solid var(--border); border-left: var(--grid-frame-width, 0px) solid var(--border); border-radius: var(--grid-frame-radius, 0); }
+/* As tall as its rows there is nothing to scroll down to, so the page keeps the wheel. */
+.spreadsheet.auto-height { height: fit-content; overscroll-behavior-y: auto; }
+/* The fill handle hangs 3px below the last row, which would bring up a scroll bar. */
+.spreadsheet.auto-height > .grid-canvas { overflow: clip; }
 .spreadsheet:focus-visible { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--state-edge, var(--accent)) 12%, transparent); }
 .grid-canvas { position: relative; background-color: var(--canvas); background-image: linear-gradient(var(--grid-line-color, var(--border)) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line-color, var(--border)) 1px, transparent 1px); }
 .grid-cell, .row-header, .column-header, .grid-corner, .selection-outline, .cell-editor { position: absolute; }
@@ -86,6 +86,10 @@ button { border: 0; background: transparent; cursor: pointer; }
 .grid-cell.spills { overflow: visible; z-index: 2; }
 .grid-cell.frozen-row.spills, .grid-cell.frozen-column.spills { z-index: 5; }
 .grid-cell.read-only { cursor: default; }
+/* A cell with a list of options: the arrow opens it. */
+.grid-cell.has-options { padding-right: 24px; }
+.cell-options-toggle { position: absolute; top: 0; right: 0; bottom: 0; display: grid; place-items: center; width: 22px; padding: 0; color: var(--muted); }
+.cell-options-toggle:hover { color: var(--text); }
 .formula-value { color: var(--accent-dark); }
 .cell-type { flex: 0 0 auto; color: var(--accent); font-size: 12px; font-weight: 600; }
 .cell-type.computed { color: var(--green); }
@@ -107,6 +111,8 @@ button { border: 0; background: transparent; cursor: pointer; }
 .column-sort:hover { background: var(--accent-soft); color: var(--state-ink, var(--accent-dark)); }
 .row-header.selected-header { color: var(--grid-row-selected-ink, var(--state-ink, var(--accent-ink))); background: var(--grid-row-selected-surface, var(--accent-soft)); font-weight: 600; }
 .column-header.selected-header { color: var(--grid-column-selected-ink, var(--state-ink, var(--accent-ink))); background: var(--grid-column-selected-surface, var(--accent-soft)); font-weight: 600; }
+/* Frozen headers stay above the ones that scroll under them, and under the corner. */
+.column-header.frozen-column { z-index: 6; }
 .grid-corner { z-index: 8; background: var(--grid-header-surface, var(--accent-soft)); cursor: pointer; }
 .grid-corner:hover { background: var(--grid-header-surface, var(--accent-soft)); }
 .column-resizer { position: absolute; right: -3px; top: 0; width: 7px; height: 100%; margin: 0; padding: 0; border: 0; cursor: col-resize; z-index: 10; }
@@ -133,7 +139,7 @@ button { border: 0; background: transparent; cursor: pointer; }
 .grid-context-menu { position: fixed; z-index: 40; display: grid; min-width: 145px; padding: 4px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / 14%); }
 .grid-context-menu button { border: 0; border-radius: 4px; padding: 6px 9px; background: transparent; color: var(--text); text-align: left; font: inherit; }
 .grid-context-menu button:hover { background: var(--accent-soft); }
-.column-menu { position: fixed; z-index: 50; width: 252px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 34px rgb(0 0 0 / 16%); color: var(--panel-2); font-size: 12px; }
+.column-menu { position: fixed; z-index: 50; width: 252px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 34px rgb(0 0 0 / 16%); color: var(--text); font-size: 12px; }
 .column-menu header { display: flex; align-items: center; justify-content: space-between; min-height: 43px; padding: 7px 8px 7px 11px; border-bottom: 1px solid var(--border); }
 .column-menu header div { display: grid; gap: 1px; min-width: 0; }
 .column-menu header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

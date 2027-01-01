@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { scopeTableCss } from "../table/scripts/scope-css";
 
 const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -13,6 +14,7 @@ export const workspaceAliases = [
 
 export default defineConfig({
   plugins: [react()],
+  css: { postcss: { plugins: [scopeTableCss()] } },
   resolve: { alias: workspaceAliases },
   // DuckDB-WASM ships its own workers and wasm; pre-bundling would break their URLs.
   optimizeDeps: { exclude: ["@duckdb/duckdb-wasm"] },

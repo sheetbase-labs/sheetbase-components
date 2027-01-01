@@ -302,7 +302,7 @@ export const PagedSpreadsheet = memo(forwardRef<SpreadsheetHandle, PagedSpreadsh
     tableRef.current?.hydrate(cells);
   };
 
-  return <div className="paged-spreadsheet">
+  return <div className="sheetbase-scope paged-spreadsheet" data-theme={spreadsheet.theme}>
     <Spreadsheet
       {...spreadsheet}
       ref={composeRefs}
@@ -337,6 +337,7 @@ export const PagedSpreadsheet = memo(forwardRef<SpreadsheetHandle, PagedSpreadsh
       conflicts={conflicts}
       fieldLabels={fieldLabels}
       trigger={conflictTriggerRef}
+      theme={spreadsheet.theme}
       onKeepMine={(entry) => { void keepMine(entry); }}
       onTakeServer={takeServer}
       onKeepAll={() => { void keepAllMine(); }}
