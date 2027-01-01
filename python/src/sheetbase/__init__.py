@@ -10,7 +10,7 @@ from .filters import UnsupportedFilter, apply_view, compile_filter
 from .server import serve
 
 __all__ = ["StudioBackend", "StudioError", "UnsupportedFilter", "apply_view", "compile_filter", "explore", "serve", "Studio"]
-__version__ = "0.13.2"
+__version__ = "0.13.3"
 
 
 def __getattr__(name: str):

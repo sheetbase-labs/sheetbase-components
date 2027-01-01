@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.13.3] — 2027-01-01
+
+### Changed
+
+- Each package installs from one link on the GitHub release and brings in the Sheetbase packages it needs, such as shared with the table. With pnpm 11 or later the app sets `blockExoticSubdeps: false` first.
+
 ## [0.13.2] — 2027-01-01
 
 ### Fixed
