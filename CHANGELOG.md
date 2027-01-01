@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.14.0] — 2027-01-01
+
 ### Added
 
 - **Table**: `data` and `onCellsChange` let the host own the cells. The grid shows what `data` holds and proposes every change, undo and redo included (sources `"undo"` and `"redo"`). The selection and an open editor follow their record when the host adds, removes or reorders rows.
@@ -24,11 +26,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 ### Changed
 
 - **Table**: the selection is drawn only while the grid is in use, so a page that opens with a grid no longer shows a chosen cell. `showSelection="always"` keeps the old look.
+- **Table**: every rule in `styles.css` applies only inside `.sheetbase-scope`. It no longer sets the page's fonts, `body` margin and width, or its buttons and inputs. An app that leaned on those rules needs its own, and parts used outside a grid, such as `FormulaBar` or `TableControls`, need a parent with that class.
 - **Table**: insert, delete, auto-fit and hide in the row menu act on every selected row.
 - **Table**: `onSelectionChange` fires when the selection changes and no longer when only the callback does.
 - **Table**: fitting a column (double-click its edge, the column menu or `autoFitColumn`) measures the text instead of counting characters, and no longer adds an undo step.
 - **Table**: checkboxes stay checkboxes while a cell is flagged, pending, unsynced or invalid, where they used to turn into the word "true".
-- **Table**: every rule in `styles.css` applies only inside `.sheetbase-scope`. It no longer sets the page's fonts, `body` margin and width, or its buttons and inputs. An app that leaned on those rules needs its own, and parts used outside a grid, such as `FormulaBar` or `TableControls`, need a parent with that class.
 - **Table**: a paste starts at the top left of the selection, whichever way it was dragged, and a single copied value fills the whole selection. Pasting something without text, such as a picture, no longer clears the cell.
 
 ### Fixed

@@ -54,7 +54,7 @@ The framework-independent engine includes:
 No account or token is needed, and the shared package it is built on comes with it:
 
 ```sh
-npm install https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.3/sheetbase-labs-sheetbase-table-0.13.3.tgz
+npm install https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.14.0/sheetbase-labs-sheetbase-table-0.14.0.tgz
 ```
 
 With pnpm 11 or later, first add this line to the app's `pnpm-workspace.yaml`. pnpm otherwise refuses a package whose own dependencies are links, as the shared package is here:
