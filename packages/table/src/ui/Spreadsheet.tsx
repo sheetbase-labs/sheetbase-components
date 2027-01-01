@@ -365,9 +365,12 @@ export type SpreadsheetProps = {
   rowHeaders?: boolean;
   /**
    * Fixed grid height in px, or `"fill"` to fill the parent (`height: 100%`).
-   * Omitted, the grid fills its layout cell (the default table composition).
+   * `"auto"` is as tall as the header and every row, so the page scrolls instead
+   * of the grid. It draws every row, so keep it for short tables, or cap it with
+   * a CSS `max-height`. Omitted, the grid fills its layout cell (the default
+   * table composition).
    */
-  height?: number | "fill";
+  height?: number | "fill" | "auto";
   /**
    * Distribute slack container width across columns instead of leaving it
    * empty. `"last"` gives it all to the last visible column, `"all"` shares it
@@ -2998,9 +3001,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
 
   // biome-ignore lint/a11y/useSemanticElements: virtualised grid — rows and cells are absolutely positioned divs, so the ARIA grid pattern on divs (single tab stop on the container) is the sanctioned approach; table elements are incompatible with virtualisation
   return <div
-    className={`sheetbase-scope spreadsheet${readOnly ? " spreadsheet-read-only" : ""}`}
+    className={`sheetbase-scope spreadsheet${readOnly ? " spreadsheet-read-only" : ""}${height === "auto" ? " auto-height" : ""}`}
     data-theme={theme}
-    style={height === undefined ? undefined : { height: height === "fill" ? "100%" : `${Math.max(0, height)}px` }}
+    style={height === undefined || height === "auto" ? undefined : { height: height === "fill" ? "100%" : `${Math.max(0, height)}px` }}
     ref={viewportRef}
     tabIndex={0}
     role="grid"
