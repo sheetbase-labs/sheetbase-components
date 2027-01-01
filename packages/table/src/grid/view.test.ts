@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGridView, compareNullable, rowOffsetTable, viewCellKey, viewDisplayRow, viewSourceRow, type GridViewConfig } from "./view";
+import { holdGridView, viewQuerySignature, buildGridView, compareNullable, rowOffsetTable, viewCellKey, viewDisplayRow, viewSourceRow, type GridViewConfig } from "./view";
 
 /**
  * A source table laid out as `rows[row][column]`, addressed by a field id per
@@ -182,5 +182,34 @@ describe("compareNullable", () => {
   it("compares numbers numerically and text case-insensitively", () => {
     expect(compareNullable("2", "10", "asc")).toBeLessThan(0);
     expect(compareNullable("Alpha", "alpha", "asc")).toBe(0);
+  });
+});
+
+describe("holdGridView", () => {
+  const view = (rows: number[]) => ({ rows, indexOf: new Map(rows.map((row, index) => [row, index] as const)) });
+  const never = () => { throw new Error("should not rebuild"); };
+  const first = holdGridView(undefined, "q", ["a", "b", "c"], () => view([2, 0]));
+
+  it("keeps the same view while the query and records are unchanged", () => {
+    expect(holdGridView(first, "q", ["a", "b", "c"], never)).toBe(first);
+  });
+
+  it("rebuilds for a new query, an added record and a removed one", () => {
+    const next = view([1]);
+    expect(holdGridView(first, "other", ["a", "b", "c"], () => next).view).toBe(next);
+    expect(holdGridView(first, "q", ["a", "b", "c", "d"], () => next).view).toBe(next);
+    expect(holdGridView(first, "q", ["a", "b"], () => next).view).toBe(next);
+  });
+
+  it("keeps each record's place when the host reorders its rows", () => {
+    expect(holdGridView(first, "q", ["c", "a", "b"], never).view?.rows).toEqual([0, 1]);
+    const unsorted = holdGridView(undefined, "q", ["a", "b"], () => undefined);
+    expect(holdGridView(unsorted, "q", ["b", "a"], never).view?.rows).toEqual([1, 0]);
+  });
+
+  it("compares queries by content", () => {
+    const query = () => ({ sort: [{ fieldId: "name", direction: "asc" as const }] });
+    expect(viewQuerySignature(query(), () => 0)).toBe(viewQuerySignature(query(), () => 3));
+    expect(viewQuerySignature(query(), () => 0)).not.toBe(viewQuerySignature(query(), () => undefined));
   });
 });
