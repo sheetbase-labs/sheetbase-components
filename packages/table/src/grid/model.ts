@@ -235,6 +235,22 @@ export function applyTsvRows(
   return { data: next, selection: { anchor: start, focus: { row: bottom, column: right } } };
 }
 
+/**
+ * Where a paste lands and what it writes. It starts at the top left of the
+ * selection, whichever way the selection was made, and a single value repeats
+ * over the whole selection, as in Excel.
+ */
+export function pasteBlock(
+  selection: GridSelection,
+  rows: readonly (readonly string[])[],
+): { start: GridPoint; rows: readonly (readonly string[])[] } {
+  const range = normaliseSelection(selection);
+  const start = { row: range.top, column: range.left };
+  if (rows.length !== 1 || rows[0].length !== 1) return { start, rows };
+  const filled = Array<string>(range.right - range.left + 1).fill(rows[0][0]);
+  return { start, rows: Array<readonly string[]>(range.bottom - range.top + 1).fill(filled) };
+}
+
 export function pasteTsv(
   data: GridSnapshot,
   start: GridPoint,

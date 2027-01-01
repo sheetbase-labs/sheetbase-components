@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFormulaReference, applyFormulaSuggestion, applyTsvRows, buildWorksheet, changeGridStructure, clearRangeTargets, clearSelection, completeFormula, cycleAbsoluteReference, displayValue, edgeOfData, fillSelection, formulaErrorMessage, formulaReferenceRanges, formulaSuggestions, moveFormulaReference, moveRange, moveSelection, normaliseSelection, parseTsv, pasteTargetChanges, pasteTsv, populatedColumnSelection, renameSheetReferences, replaceAllText, selectionAddresses, selectionAggregates, selectionToTsv, shiftFormulaReferences, sortGridRows, usedRangeBounds, validateTypedCell, type FillValue, type FillValueContext } from "./model";
+import { applyFormulaReference, applyFormulaSuggestion, applyTsvRows, buildWorksheet, changeGridStructure, clearRangeTargets, clearSelection, completeFormula, cycleAbsoluteReference, displayValue, edgeOfData, fillSelection, formulaErrorMessage, formulaReferenceRanges, formulaSuggestions, moveFormulaReference, moveRange, moveSelection, normaliseSelection, parseTsv, pasteTargetChanges, pasteBlock, pasteTsv, populatedColumnSelection, renameSheetReferences, replaceAllText, selectionAddresses, selectionAggregates, selectionToTsv, shiftFormulaReferences, sortGridRows, usedRangeBounds, validateTypedCell, type FillValue, type FillValueContext } from "./model";
 
 describe("grid model", () => {
   it("moves and extends a selection within bounds", () => {
@@ -409,5 +409,18 @@ describe("fillSelection with a column's own series", () => {
   it("still shifts formulas instead of asking the host", () => {
     const result = fillSelection(new Map([["A1", "=B1"]]), { anchor: at(0), focus: at(0) }, at(1), 20, 2, undefined, undefined, wells);
     expect(result.data.get("A2")).toBe("=B2");
+  });
+});
+
+describe("pasteBlock", () => {
+  const selection = { anchor: { row: 4, column: 3 }, focus: { row: 2, column: 1 } };
+
+  it("starts a block at the top left of the selection", () => {
+    const rows = [["a", "b"], ["c", "d"]];
+    expect(pasteBlock(selection, rows)).toEqual({ start: { row: 2, column: 1 }, rows });
+  });
+
+  it("repeats a single value over the whole selection", () => {
+    expect(pasteBlock(selection, [["x"]])).toEqual({ start: { row: 2, column: 1 }, rows: [["x", "x", "x"], ["x", "x", "x"], ["x", "x", "x"]] });
   });
 });
