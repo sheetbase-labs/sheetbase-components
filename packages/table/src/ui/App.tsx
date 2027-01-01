@@ -7,6 +7,7 @@ import { FormulaBar, SheetBar, TableLayout, minimalTableSections } from "./Table
 import { TableWorkbook } from "./TableWorkbook";
 import { renameSheetReferences } from "../grid/model";
 import { PagedDemo } from "./PagedDemo";
+import { HostDataDemo } from "./HostDataDemo";
 import { FunctionsDemo, DEMO_SECTIONS } from "./FunctionsDemo";
 import { TableSurface } from "./TableSurface";
 import { useResolvedTheme } from "./presentation-state";
@@ -56,6 +57,7 @@ export function App() {
   if (path === "/default") return <DemoPage current="default"><DefaultTable /></DemoPage>;
   if (path === "/readonly") return <DemoPage current="readonly"><DefaultTable readOnly /></DemoPage>;
   if (path === "/functions") return <DemoPage current="functions"><FunctionsTable /></DemoPage>;
+  if (path === "/host-data") return <DemoPage current="host-data"><HostDataDemo /></DemoPage>;
   return <Home />;
 }
 
@@ -66,6 +68,7 @@ function DemoNav({ current }: { current: string }) {
       <a href="/bare" aria-current={current === "bare" ? "page" : undefined}>Bare</a>
       <a href="/default" aria-current={current === "default" ? "page" : undefined}>Default</a>
       <a href="/readonly" aria-current={current === "readonly" ? "page" : undefined}>Read-only</a>
+      <a href="/host-data" aria-current={current === "host-data" ? "page" : undefined}>Host data</a>
       <a href="/million" aria-current={current === "million" ? "page" : undefined}>Million-row</a>
       <a href="/functions" aria-current={current === "functions" ? "page" : undefined}>Functions</a>
     </span>

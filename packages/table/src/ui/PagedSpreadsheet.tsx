@@ -21,7 +21,7 @@ function sharedAdapterCache(adapter: object, maxPages: number) {
 }
 
 export type PagedSpreadsheetProps = Omit<SpreadsheetProps,
-  "initialData" | "bindingResolver" | "onViewportChange" | "onFieldWrite" | "onFieldWrites" | "onRecordCreate" | "sortMode" | "fieldIds"
+  "initialData" | "data" | "viewUpdates" | "bindingResolver" | "onViewportChange" | "onFieldWrite" | "onFieldWrites" | "onRecordCreate" | "sortMode" | "fieldIds"
 > & Readonly<{
   adapter: PagedDataAdapter;
   datasetId: string;
