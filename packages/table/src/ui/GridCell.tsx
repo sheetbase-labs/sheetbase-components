@@ -20,6 +20,9 @@ export interface GridCellHandlers {
   pointerEnter(point: GridPoint): void;
   doubleClick(point: GridPoint): void;
   contextMenu(point: GridPoint, event: React.MouseEvent<HTMLDivElement>): void;
+  /** Pressing a boolean cell's checkbox: selects the cell without starting a drag. */
+  checkboxDown(point: GridPoint, event: React.PointerEvent<HTMLElement>): void;
+  checkboxClick(point: GridPoint, event: React.MouseEvent<HTMLElement>): void;
   badgeClick(address: string, writeState: GridCellWriteState, event: React.MouseEvent<HTMLButtonElement>): void;
 }
 
@@ -30,10 +33,13 @@ export interface GridCellProps {
   /** Formatted display text (the `value` the cell paints). */
   display: string;
   /**
-   * Boolean state for a `boolean`-typed column: paints a checkbox mark instead
-   * of the literal text. Undefined keeps the plain text rendering.
+   * Boolean state for a `boolean`-typed column: paints a checkbox instead of
+   * the literal text, dashed for `null` (nothing recorded). Undefined keeps the
+   * plain text rendering.
    */
-  booleanValue?: boolean;
+  booleanValue?: boolean | null;
+  /** The checkbox can be ticked; otherwise it only shows the value. */
+  booleanEditable?: boolean;
   /** Whether the raw input is a formula (drives the `formula-value` class). */
   isFormula: boolean;
   selected: boolean;
@@ -79,9 +85,31 @@ function sameFormat(a?: Partial<CellFormat>, b?: Partial<CellFormat>): boolean {
  * memo is not defeated by fresh closures each parent render.
  */
 export const GridCell = memo(function GridCell(props: GridCellProps) {
-  const { address, row, column, display, booleanValue, isFormula, selected, active, loading, className, title, format, field, overflow, writeState, cellState, renderCell, handlers, left, top, width, height } = props;
+  const { address, row, column, display, booleanValue, booleanEditable = false, isFormula, selected, active, loading, className, title, format, field, overflow, writeState, cellState, renderCell, handlers, left, top, width, height } = props;
   const point: GridPoint = { row, column };
-  const context: SpreadsheetCellRenderContext = { address, point, display, field, selected, active, loading };
+  const defaultContent = booleanValue === undefined ? <span
+    className={`${isFormula ? "formula-value" : ""}${display.includes("\n") ? " multiline" : ""}`}
+    style={overflow ? { marginLeft: -overflow.left, maxWidth: `calc(100% + ${overflow.left + overflow.right}px)`, textOverflow: "clip" } : undefined}
+  >{display}</span> : (
+    // biome-ignore lint/a11y/useSemanticElements: the grid is one tab stop and owns the keyboard; a native input would take focus (and Space) from it
+    <span
+      className="cell-boolean"
+      data-boolean={booleanValue === null ? "unset" : String(booleanValue)}
+      role="checkbox"
+      tabIndex={-1}
+      aria-checked={booleanValue === true}
+      aria-readonly={!booleanEditable}
+      aria-label={`${field?.label ?? "Value"}${booleanValue === null ? ", not set" : ""}`}
+      {...(booleanEditable ? {
+        onPointerDown: (event: React.PointerEvent<HTMLElement>) => handlers.current?.checkboxDown(point, event),
+        // Keeps focus on the grid, which handles the keyboard.
+        onMouseDown: (event: React.MouseEvent<HTMLElement>) => event.preventDefault(),
+        onClick: (event: React.MouseEvent<HTMLElement>) => handlers.current?.checkboxClick(point, event),
+        onDoubleClick: (event: React.MouseEvent<HTMLElement>) => event.stopPropagation(),
+      } : undefined)}
+    >{booleanValue ? "✓" : ""}</span>
+  );
+  const context: SpreadsheetCellRenderContext = { address, point, display, field, selected, active, loading, defaultContent };
   const stateTitle = cellState?.state === "diff" ? diffText(cellState) : cellStateLabel(cellState);
   return (
     // biome-ignore lint/a11y/useSemanticElements: virtualised grid — cells are absolutely positioned divs; the ARIA gridcell role is the sanctioned pattern
@@ -114,15 +142,7 @@ export const GridCell = memo(function GridCell(props: GridCellProps) {
       {loading ? <span className="loading-placeholder" /> : cellState?.state === "diff" ? <span className="cell-diff">
         {cellState.before !== undefined && <del>{cellState.before}</del>}
         <ins>{cellState.after}</ins>
-      </span> : renderCell?.(context) ?? (booleanValue === undefined ? <span
-        className={`${isFormula ? "formula-value" : ""}${display.includes("\n") ? " multiline" : ""}`}
-        style={overflow ? { marginLeft: -overflow.left, maxWidth: `calc(100% + ${overflow.left + overflow.right}px)`, textOverflow: "clip" } : undefined}
-      >{display}</span> : <span
-        className="cell-boolean"
-        data-boolean={booleanValue ? "true" : "false"}
-        role="img"
-        aria-label={booleanValue ? "True" : "False"}
-      >{booleanValue ? "✓" : ""}</span>)}
+      </span> : renderCell?.(context) ?? defaultContent}
       {writeState && <button type="button" className="write-state" aria-label={`${writeState.status} write`} title={writeState.status === "failed" || writeState.status === "conflict" ? "Click to retry; Shift-click to revert" : writeState.status} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => handlers.current?.badgeClick(address, writeState, event)} />}
     </div>
   );
@@ -132,6 +152,7 @@ export const GridCell = memo(function GridCell(props: GridCellProps) {
   && prev.column === next.column
   && prev.display === next.display
   && prev.booleanValue === next.booleanValue
+  && prev.booleanEditable === next.booleanEditable
   && prev.isFormula === next.isFormula
   && prev.selected === next.selected
   && prev.active === next.active
