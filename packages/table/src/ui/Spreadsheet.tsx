@@ -36,7 +36,7 @@ import {
   normaliseSelection,
   applyTsvRows,
   parseTsv,
-  pasteTsv,
+  pasteBlock,
   populatedColumnSelection,
   selectionAggregates,
   selectionLabel,
@@ -2578,8 +2578,9 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       // live copy marquee pastes once (Excel). Non-editable cells keep the
       // older vertical movement.
       if (intent === "paste" && marquee) {
-        const pasted = pasteTsv(data, selection.focus, marquee.tsv, pasteRowLimit, columnCount, canEdit, keyFor);
-        const intended = beforeCellsChange ? pasteTargetChanges(data, selection.focus, parseTsv(marquee.tsv), pasteRowLimit, columnCount, keyFor) : undefined;
+        const block = pasteBlock(selection, parseTsv(marquee.tsv));
+        const pasted = applyTsvRows(data, block.start, block.rows, pasteRowLimit, columnCount, canEdit, keyFor);
+        const intended = beforeCellsChange ? pasteTargetChanges(data, block.start, block.rows, pasteRowLimit, columnCount, keyFor) : undefined;
         const outcome = commit(pasted.data, "Paste range", selectionAddresses(pasted.selection, keyFor), { source: "paste", intended });
         if (outcome.status !== "rejected") setSelection(pasted.selection);
         setCopyRange(undefined);
@@ -2673,24 +2674,26 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const asValues = pasteValuesNext.current && values !== "";
     pasteValuesNext.current = false;
     const sourceText = asValues ? values : event.clipboardData.getData("text/plain");
+    const target = { row: sourceRowOf(range.top), column: range.left };
     const payload: SpreadsheetClipboardPayload = {
       text: sourceText,
       values: parseTsv(sourceText),
-      range: { top: selection.focus.row, left: selection.focus.column, bottom: selection.focus.row, right: selection.focus.column, columnIds: [fieldIds[selection.focus.column]] },
+      range: { top: range.top, left: range.left, bottom: range.top, right: range.left, columnIds: [fieldIds[range.left]] },
     };
-    const resolved = resolveClipboardPayload(clipboard?.onPaste?.(payload, { row: sourceRowOf(selection.focus.row), column: selection.focus.column }), payload);
+    const resolved = resolveClipboardPayload(clipboard?.onPaste?.(payload, target), payload);
     if (!resolved) return;
-    const tsv = resolved.text;
-    const rows = parseTsv(tsv);
+    // A clipboard without text, such as a picture, would clear every selected cell.
+    if (resolved.text === "" && !copyBuffer.current) return;
+    const { start: pasteStart, rows } = pasteBlock(selection, parseTsv(resolved.text));
     const widest = rows.reduce((max, row) => Math.max(max, row.length), 0);
-    const extraColumns = Math.max(0, selection.focus.column + widest - columnCount);
+    const extraColumns = Math.max(0, pasteStart.column + widest - columnCount);
     if (extraColumns > 0 && clipboard?.onPasteOverflow?.({
       values: rows,
-      target: { row: sourceRowOf(selection.focus.row), column: selection.focus.column },
+      target,
       columns: columnCount,
       extraColumns,
       rows: rowCount,
-      extraRows: Math.max(0, selection.focus.row + rows.length - viewRowCount),
+      extraRows: Math.max(0, pasteStart.row + rows.length - viewRowCount),
     }) === true) {
       updateCutStatus(null);
       return;
@@ -2699,8 +2702,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const totalCells = rows.reduce((sum, row) => sum + row.length, 0);
     const chunkRows = Math.max(1, Math.floor(PASTE_CHUNK_CELLS / Math.max(1, rows[0]?.length ?? 1)));
     if (totalCells <= PASTE_CHUNK_CELLS) {
-      const pasted = pasteTsv(data, selection.focus, tsv, pasteRowLimit, columnCount, canEdit, keyFor);
-      const intended = beforeCellsChange ? pasteTargetChanges(data, selection.focus, rows, pasteRowLimit, columnCount, keyFor) : undefined;
+      const pasted = applyTsvRows(data, pasteStart, rows, pasteRowLimit, columnCount, canEdit, keyFor);
+      const intended = beforeCellsChange ? pasteTargetChanges(data, pasteStart, rows, pasteRowLimit, columnCount, keyFor) : undefined;
       const outcome = commit(pasted.data, pasteLabel, selectionAddresses(pasted.selection, keyFor), { source: "paste", intended });
       if (outcome.status !== "rejected") setSelection(clampSelection(pasted.selection));
       updateCutStatus(null);
@@ -2710,17 +2713,17 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     // The whole target set is gated once up front, so a host that refuses to
     // write partially rejects the operation before its first slice lands.
     if (beforeCellsChange) {
-      const fullTargets = pasteTargetChanges(data, selection.focus, rows, pasteRowLimit, columnCount, keyFor);
+      const fullTargets = pasteTargetChanges(data, pasteStart, rows, pasteRowLimit, columnCount, keyFor);
       const preflight = resolveBeforeCellsChange(beforeCellsChange, { label: pasteLabel, cells: [], intended: fullTargets, columnWidths: [] }, "paste", datasetHeader);
       if (!preflight) { updateCutStatus(null); return; }
     }
     let working = data;
     let rowIndex = 0;
-    let bottom = selection.focus.row;
-    let right = selection.focus.column;
+    let bottom = pasteStart.row;
+    let right = pasteStart.column;
     const applyChunk = () => {
       const slice = rows.slice(rowIndex, rowIndex + chunkRows);
-      const start = { row: selection.focus.row + rowIndex, column: selection.focus.column };
+      const start = { row: pasteStart.row + rowIndex, column: pasteStart.column };
       const applied = applyTsvRows(working, start, slice, pasteRowLimit, columnCount, canEdit, keyFor);
       working = applied.data;
       commit(applied.data, pasteLabel, selectionAddresses(applied.selection, keyFor), { source: "paste" });
@@ -2733,7 +2736,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         return;
       }
       updateCutStatus(null);
-      setSelection(clampSelection({ anchor: selection.focus, focus: { row: bottom, column: right } }));
+      setSelection(clampSelection({ anchor: pasteStart, focus: { row: bottom, column: right } }));
     };
     applyChunk();
   };
