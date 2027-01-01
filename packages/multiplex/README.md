@@ -20,7 +20,7 @@ Install it from its [release](https://github.com/sheetbase-labs/sheetbase-compon
 which needs no account or token:
 
 ```sh
-npm install https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-multiplex-0.13.2.tgz
+npm install https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.3/sheetbase-labs-sheetbase-multiplex-0.13.3.tgz
 ```
 
 pnpm, Yarn and Bun take the same link. To update, install the link of a newer
