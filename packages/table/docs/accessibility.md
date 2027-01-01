@@ -33,7 +33,7 @@ Announcements are debounced by 150 ms so arrow-key navigation does not flood scr
 | Find / replace | Cmd/Ctrl+F · Cmd/Ctrl+Shift+F or Cmd/Ctrl+H |
 | Clear range | Delete or Backspace |
 | Shortcut help | `?` |
-| Column context menu | `Menu` or `Shift+F10` on the focused grid |
+| Context menu | `Menu` or `Shift+F10`: the active column's menu under its header, or the row menu when whole rows are selected |
 | Popovers and menus | Tab wraps inside; Escape closes and returns focus to the trigger |
 
 Hosts embedding the grid must keep the viewport focusable and avoid `tabindex` traps around it; `SpreadsheetHandle.focus()` restores grid focus after closing host-owned panels.
