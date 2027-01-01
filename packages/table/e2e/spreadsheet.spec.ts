@@ -261,3 +261,21 @@ test("Ctrl+; inserts today's date", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+;");
   await expect(cellAt(page, 0, 2)).toContainText(/\d{4}-\d{2}-\d{2}/);
 });
+
+test("a sorted grid settles when the host rebuilds its header on every render", async ({ page }) => {
+  await page.goto("/default", { waitUntil: "domcontentloaded" });
+  const sort = page.getByRole("button", { name: "Sort status" });
+  await sort.click();
+  await expect(sort).toHaveText(/▲/);
+  // React schedules its renders through a MessagePort; a render loop never stops posting to it.
+  const scheduled = await page.evaluate(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    let messages = 0;
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (...args: unknown[]) { messages += 1; return Reflect.apply(post, this, args); };
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    MessagePort.prototype.postMessage = post;
+    return messages;
+  });
+  expect(scheduled).toBeLessThan(10);
+});
