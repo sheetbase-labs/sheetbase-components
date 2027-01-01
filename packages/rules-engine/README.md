@@ -1,5 +1,7 @@
 # @sheetbase-labs/sheetbase-rulesengine
 
+Install it from its release, with no account or token: [links](https://github.com/sheetbase-labs/sheetbase-components#install).
+
 Natural-language pipeline rules with a dry-run tester. Conditions evaluate through `@sheetbase-labs/sheetbase-shared` (`toFilterClause` / `testCondition` / `filterRows`).
 
 ```bash

@@ -1,5 +1,7 @@
 # Sheetbase Studio
 
+Install it from its release, with no account or token: [links](https://github.com/sheetbase-labs/sheetbase-components#install).
+
 Explore and chart any table. Studio puts the Sheetbase components around one shared view so a scientist can find out what a dataset holds before they know what to ask of it, and a power user can drop to SQL without leaving the page:
 
 - **Fields** — every column profiled: missing values, distinct count, quantiles, range, most frequent values and a distribution. Hints flag mostly-empty, constant and unique-per-row columns. Click a value or a bin to filter on it; *Chart it*, *As x*, *As y* and *Colour by* drive the chart.

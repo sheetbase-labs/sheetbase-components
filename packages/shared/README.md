@@ -1,5 +1,7 @@
 # @sheetbase-labs/sheetbase-shared
 
+Install it from its release, with no account or token: [links](https://github.com/sheetbase-labs/sheetbase-components#install).
+
 Canonical Sheetbase field, query and chrome primitives.
 
 ```ts

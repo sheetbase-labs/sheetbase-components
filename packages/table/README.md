@@ -49,6 +49,23 @@ The framework-independent engine includes:
 - page-to-grid materialisation that preserves dataset, record and field identity.
 - canonical server-side sort/filter queries and optimistic revision conflict coordination.
 
+## Install
+
+No account or token is needed. The table comes with the shared package it is built on:
+
+```sh
+npm install \
+  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.0/sheetbase-labs-sheetbase-shared-0.13.0.tgz \
+  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.0/sheetbase-labs-sheetbase-table-0.13.0.tgz
+```
+
+```tsx
+import { Spreadsheet } from "@sheetbase-labs/sheetbase-table";
+import "@sheetbase-labs/sheetbase-table/styles.css";
+```
+
+pnpm and Bun take the same links. To update, install both links of a newer [release](https://github.com/sheetbase-labs/sheetbase-components/releases).
+
 ## Run it
 
 ```bash
