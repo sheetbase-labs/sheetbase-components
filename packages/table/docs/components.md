@@ -259,6 +259,8 @@ type SpreadsheetClipboardPayload = {
 };
 ```
 
+`target` is the top-left cell of the selection, whichever way it was dragged. The block starts there, and a single copied value fills the whole selection.
+
 ### Row and column menus — `rowMenu` / `columnMenu`
 
 Right-click on a cell or a row header opens the row menu, and on a column header the column menu. A right-click outside the selection selects that cell first; inside it, insert, delete, auto-fit and hide act on every selected row ("Delete 3 rows"). Menus stay inside the window.
@@ -325,10 +327,14 @@ type SpreadsheetCustomEditor = {
   render(context: {
     point: GridPoint; address: string; columnId?: string; field?: DatasetFieldHeader;
     storedValue: string; initialDraft: string;
-    commit(value: string): void; cancel(): void;
+    commit(value: string, next?: SpreadsheetCommitNext): void; cancel(): void;
   }): ReactNode;
 };
+
+type SpreadsheetCommitNext = { move?: "up" | "down" | "left" | "right"; edit?: boolean };
 ```
+
+`commit(value, { move: "down", edit: true })` saves the value, selects the cell below and opens its editor, so a picker can be filled down a column without leaving the keyboard. The grid stays where it is when the value is refused, and the edit just ends at the last cell or at one that cannot be edited.
 
 ### Stored value vs display text — `DatasetFieldHeader.displayText`
 
@@ -415,6 +421,7 @@ onRowsRemoved?(rowIndex: number, count: number): void;
 - The row menu acts on one row. A multi-row `ref.deleteRows(index, count)` under an active local view reports the stored row of the first displayed row and the displayed count; resolve records through `recordIdForRow` when a sorted or filtered view could make the stored span non-contiguous.
 - **Unbound grid** — the mutation is applied locally (undoable) and the after-hook fires only when it applied.
 - **Bound grid** (`datasetHeader.recordIdForRow`) — `data` is never reordered, so nothing is applied locally: the after-hook fires and the host persists (delete/create records) and pushes the rebuilt rows back through `replaceData`. Writes can never target the wrong record.
+- **Rows left to the host** (`hostManagesRows`) — the same as bound, without needing record ids: the hooks fire and the grid moves no values. The menu shows insert and delete only when a matching hook is set.
 - Read-only grids, and a displayed row a local view hides, are no-ops.
 
 ```tsx
@@ -432,12 +439,13 @@ onRowsRemoved?(rowIndex: number, count: number): void;
 ### `height`, `stretch`, `rowHeaders`
 
 ```ts
-height?: number | "fill";          // fixed px, or "fill" (height: 100%); omitted fills the layout cell
+height?: number | "fill" | "auto"; // fixed px, "fill" (height: 100%) or "auto"; omitted fills the layout cell
 stretch?: "none" | "last" | "all"; // default "none": keep the configured widths
 rowHeaders?: boolean;              // default true; false frees the row-header column
 ```
 
 - `height` sets the scroll container's height inline. `"fill"` writes `height: 100%`, so the host's parent must be a sized box (the default `TableLayout` cell already is).
+- `"auto"` makes the grid as tall as its header and rows, so the page scrolls instead of the grid. Every row is drawn, so keep it for short tables or cap it with a CSS `max-height`.
 - `stretch` measures the scroll container and distributes slack width: `"last"` gives it all to the last visible column, `"all"` shares it equally. Hidden columns (`width: 0`) stay hidden and a column is never shrunk below its configured width; a resize still writes the *configured* width, so the host's persisted widths are unaffected.
 - `rowHeaders: false` removes the row-number column and the select-all corner and shifts every column left by the header width.
 
@@ -492,6 +500,14 @@ table?.selectCellAddress(`A${rows.length}`);
 `onReady(handle)` fires once after mount for hosts that hold no ref; the same handle is available through `ref`.
 
 `selectCell`/`selectCellAddress` clamp against the row count of the latest render, so call them after a data change has rendered (e.g. in an effect that runs when the rows change, or after `await`ing the state update) — calling them synchronously after `replaceData` in the same tick clamps to the old row count.
+
+## Styles
+
+Import `@sheetbase-labs/sheetbase-table/styles.css` once. Every rule in it applies only inside `.sheetbase-scope`, so it leaves the page's own `body`, buttons and inputs alone. `Spreadsheet` and `PagedSpreadsheet` carry that class themselves. Put it on a parent when you use a part on its own, such as `FormulaBar`, `SheetBar` or `TableControls`. The scope adds no weight to a rule, so host overrides work as before.
+
+## Option lists
+
+A writable cell whose field has `options` shows a small arrow. Clicking the arrow, double-clicking the cell or pressing Enter opens the list. Lists, the multi-select picker, validation messages and formula suggestions are drawn above the page, so a grid of one or two rows, a scrolling parent or a dialog never cuts them off. They open upwards when there is no room below.
 
 ## Multi-select option fields and large pastes
 
