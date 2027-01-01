@@ -1,6 +1,15 @@
 # Publishing & consumption
 
-**Decision: private publish to GitHub Packages (DEC-12).** The eight library packages (`@sheetbase-labs/sheetbase-shared`, `@sheetbase-labs/sheetbase-table`, `@sheetbase-labs/sheetbase-advanced-search`, `@sheetbase-labs/sheetbase-explorer`, `@sheetbase-labs/sheetbase-schemaeditor`, `@sheetbase-labs/sheetbase-rulesengine`, `@sheetbase-labs/sheetbase-studio`, `@sheetbase-labs/sheetbase-multiplex`) publish to GitHub Packages at `https://npm.pkg.github.com`, scoped to the `sheetbase-labs` organisation. `sheetbase-demo` stays private and is never published. Nothing is published to public npm: the packages are private, every manifest carries `publishConfig.access: restricted`, and no workflow passes `--access public`.
+The eight library packages (`@sheetbase-labs/sheetbase-shared`, `@sheetbase-labs/sheetbase-table`, `@sheetbase-labs/sheetbase-advanced-search`, `@sheetbase-labs/sheetbase-explorer`, `@sheetbase-labs/sheetbase-schemaeditor`, `@sheetbase-labs/sheetbase-rulesengine`, `@sheetbase-labs/sheetbase-studio`, `@sheetbase-labs/sheetbase-multiplex`) go to two places on each release:
+
+- **The GitHub release, for everyone.** Each package's tarball is attached, and installs from its link with no account or token. The root `README.md` lists the links.
+- **GitHub Packages (DEC-12)**, at `https://npm.pkg.github.com`, for projects that already read the `@sheetbase-labs` scope from there, such as the ELN. It asks everyone to sign in, even for public packages.
+
+Nothing is published to npm. `sheetbase-demo` is never published.
+
+## The release tarballs
+
+`scripts/pack-release.mjs` packs them. They differ from the GitHub Packages ones in one way: a package names its Sheetbase siblings as peers at the same version, not as dependencies, so the consumer installs the links together. A dependency would be looked up on npm, where the packages are not. A dependency that is itself a link works in npm, but pnpm 11 and later refuse it (`blockExoticSubdeps`).
 
 GitHub Packages only accepts **scoped** npm packages whose scope matches the repository owner, which is why the manifests are `@sheetbase-labs/*`. The manifests are otherwise publish-shaped and `bun pm pack` rewrites `workspace:*` deps to real versions at pack time — verified: the packed `@sheetbase-labs/sheetbase-table` manifest reads `"@sheetbase-labs/sheetbase-shared": "0.1.0"`.
 
@@ -15,9 +24,9 @@ import "@sheetbase-labs/sheetbase-table/styles.css";
 
 `@sheetbase-labs/sheetbase-shared` also exports `./theme.css`, `./shell.css`, `./panes.css` (source files, shipped via `files`) and both `./styles.css` and the legacy `./style.css` alias for its bundled css.
 
-## Consumer authentication
+## Signing in to GitHub Packages
 
-Consumers point the `@sheetbase-labs` scope at GitHub Packages in a committed `.npmrc`; the token itself never is:
+Only needed for GitHub Packages, not for the release links. Consumers point the `@sheetbase-labs` scope at GitHub Packages in a committed `.npmrc`; the token itself never is:
 
 ```ini
 @sheetbase-labs:registry=https://npm.pkg.github.com
@@ -55,7 +64,7 @@ bun run version:bump 0.2.0     # rewrites version in all eight manifests
 git tag v0.2.0 && git push origin main --tags
 ```
 
-The `v*` tag triggers `.github/workflows/release.yml`: full verify (typecheck/lint/tests), lib builds, pack smoke, a tag↔manifest version check, then `bun publish --access restricted` in dependency order. The job declares `permissions: packages: write` and publishes with the built-in Actions token (`NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`); no `NPM_TOKEN` secret exists. `workflow_dispatch` on main runs the same pipeline minus the tag check, and makes the tag and the GitHub release from the version in the manifests.
+The `v*` tag triggers `.github/workflows/release.yml`: full verify (typecheck/lint/tests), lib builds, pack smoke, a tag↔manifest version check, then `bun publish --access restricted` in dependency order, and the release tarballs. The job declares `permissions: packages: write` and publishes with the built-in Actions token (`NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`); no `NPM_TOKEN` secret exists. `workflow_dispatch` on main runs the same pipeline minus the tag check, and makes the tag and the GitHub release from the version in the manifests.
 
 `bun publish` rewrites `workspace:*` the same way `bun pm pack` does, and each manifest's `publishConfig` supplies the registry (`https://npm.pkg.github.com`) and `access: restricted`, so publishing from a package directory cannot reach public npm by accident.
 
@@ -81,7 +90,7 @@ Studio's peers are the same as the table's (`react`, `react-dom`, `@tanstack/rea
 
 ## Multiplex
 
-`@sheetbase-labs/sheetbase-multiplex` is for apps outside Sheetbase as well, so the release workflow also puts its tarball on the GitHub release: `npm install <link>` needs no account or token. It is the one package with a licence of its own, AGPL-3.0-or-later. Its peers are `react`, `react-dom` and whichever of `@tanstack/react-router` or `next` the app uses.
+`@sheetbase-labs/sheetbase-multiplex` stands alone: it needs none of the other packages. It is the one package with a licence of its own, AGPL-3.0-or-later. Its peers are `react`, `react-dom` and whichever of `@tanstack/react-router` or `next` the app uses.
 
 ## The Python package
 

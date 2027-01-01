@@ -1,5 +1,7 @@
 # Sheetbase Explorer
 
+Install it from its release, with no account or token: [links](https://github.com/sheetbase-labs/sheetbase-components#install).
+
 Chart-first exploration workspace for Sheetbase. Import data, query it with SQL, and build analytical charts with TanStack Charts. Filter operators come from `@sheetbase-labs/sheetbase-shared`.
 
 ```bash

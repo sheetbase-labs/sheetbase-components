@@ -1,5 +1,7 @@
 # @sheetbase-labs/sheetbase-advanced-search
 
+Install it from its release, with no account or token: [links](https://github.com/sheetbase-labs/sheetbase-components#install).
+
 Nested AND / OR / NOT search with grouping, sorting, limit, and a live table preview. Filter evaluation lives in `@sheetbase-labs/sheetbase-shared`.
 
 ```bash
