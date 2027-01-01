@@ -96,6 +96,7 @@ const render = (theme: "light" | "dark") => (
     <style>{fixtureCss}</style>
     <Spreadsheet
       theme={theme}
+      showSelection="always"
       readOnly
       initialData={data}
       initialState={{

@@ -64,6 +64,7 @@ rows.forEach((row, rowIndex) => {
 const render = (theme: "light" | "dark") => (
   <Spreadsheet
     theme={theme}
+    showSelection="always"
     readOnly
     initialData={data}
     initialState={{

@@ -97,6 +97,7 @@ const render = (theme: "light" | "dark") => (
     <style>{"#grid-fixture .spreadsheet { --grid-header-padding-x: 10px; }"}</style>
     <Spreadsheet
       theme={theme}
+      showSelection="always"
       readOnly
       initialData={data}
       initialState={{

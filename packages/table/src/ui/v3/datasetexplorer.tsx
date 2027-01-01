@@ -110,6 +110,7 @@ const render = (theme: "light" | "dark") => (
     <style>{designOverrides}</style>
     <Spreadsheet
       theme={theme}
+      showSelection="always"
       readOnly
       initialData={data}
       initialState={{

@@ -93,6 +93,7 @@ const render = (theme: "light" | "dark") => (
     <div className="sheetbase-scope" data-theme={theme} style={{ width: 839, height: 197, background: "var(--surface)" }}>
     <Spreadsheet
       theme={theme}
+      showSelection="always"
       initialData={data}
       initialState={{
         data,

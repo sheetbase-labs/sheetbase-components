@@ -97,6 +97,7 @@ const render = (theme: "light" | "dark") => {
     <style>{reviewCss}</style>
     <Spreadsheet
       theme={theme}
+      showSelection="always"
       readOnly
       initialData={data}
       initialState={{
