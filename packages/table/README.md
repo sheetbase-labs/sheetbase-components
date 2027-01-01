@@ -61,7 +61,12 @@ npm install \
 
 ```tsx
 import { Spreadsheet } from "@sheetbase-labs/sheetbase-table";
+import "@sheetbase-labs/sheetbase-shared/theme.css";
 import "@sheetbase-labs/sheetbase-table/styles.css";
+
+const data = new Map([["A1", "12"], ["A2", "30"], ["A3", "=SUM(A1:A2)"]]);
+
+<Spreadsheet initialData={data} rowCount={50} columnCount={6} />
 ```
 
 pnpm and Bun take the same links. To update, install both links of a newer [release](https://github.com/sheetbase-labs/sheetbase-components/releases).
