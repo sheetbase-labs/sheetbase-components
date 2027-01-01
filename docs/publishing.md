@@ -9,7 +9,7 @@ Nothing is published to npm. `sheetbase-demo` is never published.
 
 ## The release tarballs
 
-`scripts/pack-release.mjs` packs them. They differ from the GitHub Packages ones in one way: a package names its Sheetbase siblings as peers at the same version, not as dependencies, so the consumer installs the links together. A dependency would be looked up on npm, where the packages are not. A dependency that is itself a link works in npm, but pnpm 11 and later refuse it (`blockExoticSubdeps`).
+`scripts/pack-release.mjs` packs them. They differ from the GitHub Packages ones in one way: a dependency on a Sheetbase sibling is the link to its tarball on the same release, so one link brings in the rest. As a version number it would be looked up on npm, where the packages are not. pnpm 11 and later refuse links that a dependency brings in unless the app sets `blockExoticSubdeps: false`; a pnpm override does not get round it.
 
 GitHub Packages only accepts **scoped** npm packages whose scope matches the repository owner, which is why the manifests are `@sheetbase-labs/*`. The manifests are otherwise publish-shaped and `bun pm pack` rewrites `workspace:*` deps to real versions at pack time — verified: the packed `@sheetbase-labs/sheetbase-table` manifest reads `"@sheetbase-labs/sheetbase-shared": "0.1.0"`.
 
