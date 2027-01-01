@@ -21,28 +21,30 @@ The `sheetbase-studio` binary (`packages/studio-cli`) is the zero-install option
 
 ## Install
 
-Each package installs from its [release](https://github.com/sheetbase-labs/sheetbase-components/releases) with no account or token. The table, for example:
+Each package installs from one link to its [release](https://github.com/sheetbase-labs/sheetbase-components/releases), with no account or token, and brings in the Sheetbase packages it needs. The table, for example:
 
 ```sh
-npm install \
-  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz \
-  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz
+npm install https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz
 ```
 
-pnpm and Bun take the same links (`pnpm add`, `bun add`). Packages use one another, so list every link a package needs in one command:
+| Package | Link | Brings in |
+| --- | --- | --- |
+| Shared | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz) | – |
+| Table | [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz) | shared |
+| Advanced search | [advanced-search](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-advanced-search-0.13.2.tgz) | shared, table |
+| Explorer | [explorer](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-explorer-0.13.2.tgz) | shared, table |
+| Schema editor | [schemaeditor](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-schemaeditor-0.13.2.tgz) | shared |
+| Rules engine | [rulesengine](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-rulesengine-0.13.2.tgz) | shared |
+| Studio | [studio](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-studio-0.13.2.tgz) | shared, table, advanced search, explorer |
+| Multiplex | [multiplex](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-multiplex-0.13.2.tgz) | – |
 
-| To use | Install |
-| --- | --- |
-| Shared | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz) |
-| Table | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz) |
-| Advanced search | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz), [advanced-search](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-advanced-search-0.13.2.tgz) |
-| Explorer | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz), [explorer](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-explorer-0.13.2.tgz) |
-| Schema editor | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [schemaeditor](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-schemaeditor-0.13.2.tgz) |
-| Rules engine | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [rulesengine](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-rulesengine-0.13.2.tgz) |
-| Studio | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz), [advanced-search](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-advanced-search-0.13.2.tgz), [explorer](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-explorer-0.13.2.tgz), [studio](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-studio-0.13.2.tgz) |
-| Multiplex | [multiplex](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-multiplex-0.13.2.tgz) |
+pnpm, Yarn and Bun take the same links. With pnpm 11 or later, first add this line to the app's `pnpm-workspace.yaml`. pnpm otherwise refuses a package whose own dependencies are links, as the shared package is here:
 
-To update, install the links of a newer release, all from the same one.
+```yaml
+blockExoticSubdeps: false
+```
+
+To update, install the links of a newer release. Use one release for all of them, so the app has one copy of each package.
 
 ## Run
 

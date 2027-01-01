@@ -51,17 +51,20 @@ The framework-independent engine includes:
 
 ## Install
 
-No account or token is needed. The table comes with the shared package it is built on:
+No account or token is needed, and the shared package it is built on comes with it:
 
 ```sh
-npm install \
-  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz \
-  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz
+npm install https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz
+```
+
+With pnpm 11 or later, first add this line to the app's `pnpm-workspace.yaml`. pnpm otherwise refuses a package whose own dependencies are links, as the shared package is here:
+
+```yaml
+blockExoticSubdeps: false
 ```
 
 ```tsx
 import { Spreadsheet } from "@sheetbase-labs/sheetbase-table";
-import "@sheetbase-labs/sheetbase-shared/theme.css";
 import "@sheetbase-labs/sheetbase-table/styles.css";
 
 const data = new Map([["A1", "12"], ["A2", "30"], ["A3", "=SUM(A1:A2)"]]);
@@ -69,7 +72,7 @@ const data = new Map([["A1", "12"], ["A2", "30"], ["A3", "=SUM(A1:A2)"]]);
 <Spreadsheet initialData={data} rowCount={50} columnCount={6} />
 ```
 
-pnpm and Bun take the same links. To update, install both links of a newer [release](https://github.com/sheetbase-labs/sheetbase-components/releases).
+Yarn and Bun take the same link. To update, install the link of a newer [release](https://github.com/sheetbase-labs/sheetbase-components/releases).
 
 ## Run it
 
