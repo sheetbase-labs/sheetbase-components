@@ -129,6 +129,7 @@ Hosts can customise cells, editing and menus without forking the grid:
 />
 ```
 
+- `rowMenu` and `columnMenu` replace, reorder, trim or switch off the built-in items; see [Row and column menus](#row-and-column-menus--rowmenu--columnmenu).
 - `contextMenuActions` appends host actions to the column and row context menus. `onSelect({ axis, index, fieldId })` receives the menu target; Escape and the arrow-key navigation treat host actions like built-in items.
 - `columnMenuItems` appends host entries to the column header menu only. Both action types accept an optional `id` (used as the React key) and `disabled?(): boolean`; disabled entries are hidden.
 
@@ -136,7 +137,7 @@ Hosts can customise cells, editing and menus without forking the grid:
 
 `cellDisplays` is a map from dataset field id to a display spec: `text` (prefix, suffix, mono), `number` (decimals, unit, grouping), `badge` (value to tone and label), `bar` (min, max, thresholds), `sparkline` and `svg`. The grid draws the spec itself, so a column of thousands of cells costs no more than plain text and a host can offer displays from untrusted sources as data. `renderCell` still wins where it returns a node. An `svg` display draws nothing unless the host passes `sanitizeSvg`, its own cleaner. `cellDisplayModel(spec, value)` is the pure model behind it; the Sheetbase app runs the same fixtures (`CELL_DISPLAY_FIXTURES`) against its copy.
 
-Row context-menu actions now receive `rows`: the selected rows when the menu opens inside the selection, otherwise just the clicked row.
+Row context-menu actions receive `rows`: the selected rows when the menu opens inside the selection, otherwise just the clicked row. Bound grids also get their records as `rowIds`.
 
 The plain demo (`/`) uses `renderCell` for status badges and a `Copy column name` context-menu action as a working reference.
 
@@ -229,6 +230,44 @@ type SpreadsheetClipboardPayload = {
 };
 ```
 
+### Row and column menus — `rowMenu` / `columnMenu`
+
+Right-click on a cell or a row header opens the row menu, and on a column header the column menu. A right-click outside the selection selects that cell first; inside it, insert, delete, auto-fit and hide act on every selected row ("Delete 3 rows"). Menus stay inside the window.
+
+Each prop takes `false`, which leaves the right-click to the host and the browser, or a function that gets the items the grid would show and returns the ones to show. Returning none opens no menu. The function runs while rendering, so keep it pure.
+
+```tsx
+<Spreadsheet
+  rowMenu={(items, { rowIds }) => [
+    ...items.filter((item) => item.id === "delete"),
+    { id: "archive", label: "Archive", onSelect: () => archive(rowIds ?? []) },
+  ]}
+  columnMenu={(items) => items.filter((item) => item.id !== "filter")}
+/>
+```
+
+Built-in ids, each present only when it applies:
+
+- Row menu: `insert-before`, `insert-after`, `delete`, `auto-fit`, `hide`, `unhide`, `freeze`, `unfreeze`.
+- Column menu: `sort`, `filter`, `auto-fit`, `move-left`, `move-right`, `hide`, `freeze`, `unfreeze`, `conditional-formatting`. `sort` and `filter` are the built-in controls (`control: true`), not actions: keep or drop them.
+
+The host's own `columnMenuItems` and `contextMenuActions` are in the list too, after the built-in items.
+
+### Selection — `onSelectionChange` / `showSelection` / `keepSelectionWithin`
+
+`onSelectionChange` reports the active cell plus `top`, `left`, `bottom`, `right` (displayed positions, inclusive), `rowIds` (the selected records in displayed order) and `active` (whether someone is using the grid). It fires when one of those changes, not when only the callback does, so an inline function is fine.
+
+The selection is drawn only while the grid is in use: not before it first has focus, and not after focus or a press goes elsewhere. The cell is remembered, so coming back continues from it. The package's own toolbars, menus and editors keep it drawn. Name your own controls with `keepSelectionWithin`, a CSS selector or a test:
+
+```tsx
+<Spreadsheet
+  keepSelectionWithin=".record-inspector, .bulk-actions"
+  onSelectionChange={({ active, rowIds }) => setChosen(active ? rowIds : [])}
+/>
+```
+
+`showSelection="always"` draws it whether or not the grid is in use.
+
 ### Header menu hook — `columnMenuItems`
 
 Host entries appended to the column header menu; the list is filtered through `disabled?.()` before rendering. Use `contextMenuActions` for the row/column context menus.
@@ -238,7 +277,10 @@ columnMenuItems?: readonly SpreadsheetMenuAction[];
 
 type SpreadsheetMenuAction = {
   id?: string; label: string; disabled?(): boolean;
-  onSelect(context: { axis: "row" | "column"; index: number; fieldId?: string }): void;
+  onSelect(context: {
+    axis: "row" | "column"; index: number; fieldId?: string;
+    rows?: readonly number[]; rowIds?: readonly string[];   // row menus
+  }): void;
 };
 ```
 
@@ -288,7 +330,7 @@ A bound grid (`datasetHeader.recordIdForRow`) never reorders `data`: rows are re
 - Rows with no record (`recordIdForRow` returns `undefined`) are placeholders, not dataset rows, so an active view shows the records that exist instead of thousands of empty rows.
 - A query that leaves order and membership unchanged costs nothing: the grid keeps the identity mapping.
 - Selection, editing, clipboard, fill, move, find/replace and the write path all operate on displayed rows and resolve each one back to its stored cell, so a bound write still carries the right `recordId`/`fieldId`.
-- `cellState(row, column)`, `onSelectionChange.address`, `beforeCellsChange` changes, `onPaste`'s target and field writes report **stored** rows/addresses; `onSelectionChange.range` and the row numbers are displayed positions.
+- `cellState(row, column)`, `onSelectionChange.address`, `beforeCellsChange` changes, `onPaste`'s target and field writes report **stored** rows/addresses; `onSelectionChange`'s `range`, bounds and the row numbers are displayed positions.
 - Row heights, hidden rows, direct formats and conditional-format rules are stored against the owning row, so they travel with the record.
 - `onViewportChange` reports the stored rows behind the visible window (min/max) so a viewport loader keeps loading what the user sees.
 - `sortMode: "server"` (used by `PagedSpreadsheet`) keeps the old contract: the query goes to the host and no local view is applied.
