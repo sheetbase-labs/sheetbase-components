@@ -513,6 +513,12 @@ export type SpreadsheetProps = {
    */
   onReady?(handle: SpreadsheetHandle): void;
   /**
+   * Leave adding and removing rows to the host: the grid never moves values
+   * itself, and only calls the row hooks below. Always the case when
+   * `datasetHeader.recordIdForRow` is set.
+   */
+  hostManagesRows?: boolean;
+  /**
    * Preflight for row insertion; return `false` to block. Fires for bound grids
    * too (where the host persists the new record). `rowIndex` is the stored row.
    */
@@ -677,6 +683,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   columnMenuItems,
   clipboard,
   onReady,
+  hostManagesRows = false,
   onBeforeRowsInsert,
   onRowsInserted,
   onBeforeRowsRemove,
@@ -995,10 +1002,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // presence is the bound signal — a header passed for display metadata alone
   // leaves the grid unbound.
   const bound = datasetHeader?.recordIdForRow !== undefined;
-  // A bound grid has no local structure mutation to apply, so the row menu's
-  // insert/delete entries only appear when the host can take over via a hook.
-  const canInsertRows = !bound || onBeforeRowsInsert !== undefined || onRowsInserted !== undefined;
-  const canRemoveRows = !bound || onBeforeRowsRemove !== undefined || onRowsRemoved !== undefined;
+  const hostRows = bound || hostManagesRows;
+  // With the rows left to the host there is no local change to apply, so the row
+  // menu's insert/delete entries only appear when a hook lets the host take over.
+  const canInsertRows = !hostRows || onBeforeRowsInsert !== undefined || onRowsInserted !== undefined;
+  const canRemoveRows = !hostRows || onBeforeRowsRemove !== undefined || onRowsRemoved !== undefined;
   // Lookups hoisted out of the per-cell render loop and the local view.
   const fieldByColumn = useMemo(
     () => new Map((datasetHeader?.fields ?? []).map((field) => [field.column, field])),
@@ -2018,7 +2026,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       index: run.rowIndex < 0 ? 0 : run.rowIndex + (after ? 1 : 0),
       count: run.count,
       readOnly,
-      bound,
+      bound: hostRows,
       sourceRowOf: (row) => run.rowIndex < 0 ? -1 : row,
       before: kind === "insert" ? onBeforeRowsInsert : onBeforeRowsRemove,
     }));
@@ -2035,7 +2043,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       const outcome = commit(changeGridStructure(data, { axis: "row", index: plan.rowIndex, count: plan.count, kind }), `${kind === "insert" ? "Insert" : "Delete"} row${plan.count === 1 ? "" : "s"}`, undefined, { emitFieldWrites: false, source: "structure" });
       if (outcome.status === "applied") notify?.(plan.rowIndex, plan.count);
     }
-  }, [bound, commit, data, onBeforeRowsInsert, onBeforeRowsRemove, onRowsInserted, onRowsRemoved, range.bottom, range.top, readOnly, sourceRowOf, view]);
+  }, [commit, data, hostRows, onBeforeRowsInsert, onBeforeRowsRemove, onRowsInserted, onRowsRemoved, range.bottom, range.top, readOnly, sourceRowOf, view]);
 
   const changeColumns = useCallback((kind: "insert" | "delete", index = range.left, count = range.right - range.left + 1) => {
     if (readOnly || bound) return;
