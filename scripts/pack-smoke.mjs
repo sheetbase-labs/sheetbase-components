@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /**
- * Pack smoke: pack every publishable package, install the tarballs into a
- * scratch consumer, and typecheck an entry file that imports each one.
+ * Pack smoke: pack every publishable package as the GitHub release carries it,
+ * install the tarballs from links into a scratch consumer that has no token,
+ * and typecheck an entry file that imports each one.
  * This is the test that catches manifest bugs (missing dist-types, wrong
  * exports, un-rewritten workspace: deps, missing peers) before publish.
  *
  * Usage: node scripts/pack-smoke.mjs [--skip-build]
  * Requires: bun (pack + install) and a network connection for peer deps.
  */
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { packForRelease } from "./lib/pack.mjs";
 
 const root = resolve(new URL("..", import.meta.url).pathname);
 const skipBuild = process.argv.includes("--skip-build");
@@ -19,31 +22,29 @@ const run = (cmd, args, cwd = root) => {
   execFileSync(cmd, args, { cwd, stdio: "inherit" });
 };
 
-const publishable = ["shared", "table", "advanced-search", "explorer", "schema-editor", "rules-engine", "studio", "multiplex"];
-
 if (!skipBuild) run("bun", ["run", "build:lib"]);
 
 const scratch = join(root, "node_modules", ".pack-smoke");
 const tarballs = join(scratch, "tarballs");
 rmSync(scratch, { recursive: true, force: true });
-mkdirSync(tarballs, { recursive: true });
+mkdirSync(scratch, { recursive: true });
+const packed = packForRelease(tarballs);
 
-// Pack in dependency order; the tarball name is name-version.tgz.
-const packed = {};
-for (const pkg of publishable) {
-  const dir = join(root, "packages", pkg);
-  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  const out = execFileSync("bun", ["pm", "pack"], { cwd: dir, encoding: "utf8" });
-  const file = out.split("\n").find((line) => line.trim().endsWith(".tgz"))?.trim();
-  if (!file || !existsSync(join(dir, file))) throw new Error(`pack produced no tarball for ${pkg}`);
-  const dest = join(tarballs, file);
-  execFileSync("mv", [join(dir, file), dest]);
-  packed[manifest.name] = dest;
-  console.log(`packed ${manifest.name} -> ${file}`);
-}
+// Serve them as the release does. A process of its own, because the installs
+// below block this one.
+const server = spawn(process.execPath, ["-e", `
+  const { createReadStream } = require("node:fs");
+  const { basename, join } = require("node:path");
+  const server = require("node:http").createServer((req, res) =>
+    createReadStream(join(process.argv[1], basename(req.url))).on("error", () => res.writeHead(404).end()).pipe(res));
+  server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+`, tarballs], { stdio: ["ignore", "pipe", "inherit"] });
+process.on("exit", () => server.kill());
+const [port] = await once(server.stdout, "data");
+const link = (file) => `http://127.0.0.1:${String(port).trim()}/${file}`;
 
-// A scratch consumer: real peers + every tarball, with overrides so the
-// inter-package `workspace:*`→version deps resolve to the tarballs, not npm.
+// A scratch consumer: real peers + every link, and no overrides, so a sibling
+// that still pointed at a registry would fail the install.
 const deps = {
   react: "^19.1.0",
   "react-dom": "^19.1.0",
@@ -51,13 +52,12 @@ const deps = {
   // Multiplex's optional peers, one for each of its routers.
   "@tanstack/react-router": "^1.172.1",
   next: "^16.5.3",
-  ...Object.fromEntries(Object.entries(packed).map(([name, file]) => [name, `file:${file}`])),
+  ...Object.fromEntries(packed.map(({ name, file }) => [name, link(file)])),
 };
 writeFileSync(join(scratch, "package.json"), JSON.stringify({
   name: "pack-smoke-consumer",
   private: true,
   dependencies: deps,
-  overrides: Object.fromEntries(Object.keys(packed).map((name) => [name, `file:${packed[name]}`])),
   devDependencies: { typescript: "^5.7.2", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0" },
 }, null, 2));
 writeFileSync(join(scratch, "tsconfig.json"), JSON.stringify({
@@ -102,4 +102,5 @@ run("bun", ["x", "tsc", "-p", "tsconfig.json"], scratch);
 // Multiplex ships its files as tsc wrote them, so Node must find each import.
 run("node", ["--input-type=module", "-e", ["", "/core", "/tanstack", "/next", "/next/boot"]
   .map((entry) => `await import("@sheetbase-labs/sheetbase-multiplex${entry}");`).join("")], scratch);
-console.log("\npack smoke passed: all tarballs install and typecheck as a consumer.");
+console.log("\npack smoke passed: all tarballs install from links and typecheck as a consumer.");
+server.kill();
