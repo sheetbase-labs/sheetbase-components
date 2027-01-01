@@ -1840,13 +1840,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     let grewAppendRow = false;
     if (save && readOnly) { setEditing(null); setFormulaReference(null); queueMicrotask(() => viewportRef.current?.focus()); return; }
     if (save) {
-      const key = cellKeyAt(editing.row, editing.column);
-      if (key === "") { setEditing(null); setFormulaReference(null); return; }
       // The append row is a display-only position at the end of the view; its
       // record is the source row that follows the populated data.
       const editingSourceRow = appendEnabled && appendDisplayIndex !== undefined && editing.row === appendDisplayIndex
         ? appendSourceRow
         : sourceRowOf(editing.row);
+      if (editingSourceRow < 0) { setEditing(null); setFormulaReference(null); return; }
+      const key = cellKey({ row: editingSourceRow, column: editing.column });
       const completedDraft = completeFormula(explicitDraft ?? draft);
       const field = datasetHeader?.fields.find((item) => item.column === editing.column);
       const invalid = field ? validateTypedCell(completedDraft, field.dataType, field.required, field.options) : undefined;
@@ -1886,7 +1886,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       queueMicrotask(() => reveal(point));
     } else if (movement) move(movement, false);
     queueMicrotask(() => viewportRef.current?.focus());
-  }, [appendDisplayIndex, appendEnabled, appendSourceRow, cellKeyAt, commitMutation, data, datasetHeader, draft, editing, move, onRecordCreate, readOnly, reveal, runFieldWrite, sourceRowOf]);
+  }, [appendDisplayIndex, appendEnabled, appendSourceRow, commitMutation, data, datasetHeader, draft, editing, move, onRecordCreate, readOnly, reveal, runFieldWrite, sourceRowOf]);
 
   const editActiveInput = useCallback((value: string) => {
     if (readOnly) return;

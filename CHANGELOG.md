@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 ### Fixed
 
 - **Table**: undo and redo in a grid with record ids follow the record and field. They used to write to the old address, which was the wrong record once rows had been added, removed or reordered.
+- **Table**: a value typed into the append row of a sorted or filtered grid is kept. It used to be dropped without a word.
 - **Table**: a sorted or filtered grid no longer redraws without end when the host builds a new `datasetHeader` on every render and keeps the reported selection in state.
 
 ## [0.13.3] — 2027-01-01
