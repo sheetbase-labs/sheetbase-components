@@ -2,6 +2,9 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
+  // Relative, so the SQL worker is found beside the library and not at the root
+  // of the app that installs it.
+  base: './',
   plugins: [react()],
   build: {
     outDir: 'dist-lib',
