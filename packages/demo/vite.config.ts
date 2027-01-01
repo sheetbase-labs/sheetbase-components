@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { scopeTableCss } from "../table/scripts/scope-css";
 
 const sibling = (dir: string, entry = "src/index.ts") =>
   fileURLToPath(new URL(`../${dir}/${entry}`, import.meta.url));
@@ -16,6 +17,7 @@ const build = (() => {
 
 export default defineConfig({
   plugins: [react()],
+  css: { postcss: { plugins: [scopeTableCss()] } },
   define: { __BUILD__: JSON.stringify(build) },
   // Sibling packages publish built libs only; the demo resolves their sources
   // directly so a fresh clone needs no `build:lib` pass (mirrors tsconfig paths).

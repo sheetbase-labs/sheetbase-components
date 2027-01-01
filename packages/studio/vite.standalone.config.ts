@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { scopeTableCss } from "../table/scripts/scope-css";
 import { workspaceAliases } from "./vite.config";
 
 const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -17,6 +18,7 @@ export const serverOnlyAliases = [
 /** The page `sheetbase serve` hosts, written into the Python package. */
 export default defineConfig({
   plugins: [react()],
+  css: { postcss: { plugins: [scopeTableCss()] } },
   resolve: { alias: serverOnlyAliases },
   base: "./",
   build: {

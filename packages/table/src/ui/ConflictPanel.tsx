@@ -14,6 +14,7 @@ export type ConflictPanelProps = Readonly<{
   conflicts: readonly ConflictPanelEntry[];
   fieldLabels?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
   trigger?: RefObject<HTMLElement | null>;
+  theme?: "light" | "dark";
   onKeepMine(entry: ConflictPanelEntry, index: number): void;
   onTakeServer(entry: ConflictPanelEntry, index: number): void;
   onKeepAll(): void;
@@ -26,6 +27,7 @@ export function ConflictPanel({
   conflicts,
   fieldLabels,
   trigger,
+  theme = "light",
   onKeepMine,
   onTakeServer,
   onKeepAll,
@@ -41,7 +43,8 @@ export function ConflictPanel({
       ref={popoverRef}
       role="dialog"
       aria-label="Save conflicts"
-      className="conflict-panel"
+      className="sheetbase-scope conflict-panel"
+      data-theme={theme}
       tabIndex={-1}
     >
       <header>

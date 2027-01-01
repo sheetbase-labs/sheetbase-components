@@ -1,4 +1,5 @@
 /* Combined demo page: one stage, five self-contained components. Page follows table convention (dark when any card is dark). */
+body { margin: 0; min-width: 1080px; }
 .sb-demo-all {
   min-height: 100vh;
   display: flex;
