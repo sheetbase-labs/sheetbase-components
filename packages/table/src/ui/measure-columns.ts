@@ -15,6 +15,8 @@ export type ColumnContent = Readonly<{
   sourceLabel?: string;
   computedMark?: string;
   sortable: boolean;
+  /** Cells show the arrow that opens their list of options. */
+  options?: boolean;
   /** Displayed cell texts. */
   values: Iterable<MeasuredText>;
 }>;
@@ -119,7 +121,7 @@ export function measureColumnWidths(host: HTMLElement | null, contents: readonly
     };
     const probes = contents.map((content) => {
       const cells = widestTexts(content.values, textWidth).map((value) => {
-        const cell = element("div", "grid-cell");
+        const cell = element("div", content.options ? "grid-cell has-options" : "grid-cell");
         const span = element("span", value.text.includes("\n") ? "multiline" : "", value.text);
         if (value.bold) cell.style.fontWeight = "600";
         cell.append(span);

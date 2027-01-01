@@ -23,6 +23,8 @@ export interface GridCellHandlers {
   /** Pressing a boolean cell's checkbox: selects the cell without starting a drag. */
   checkboxDown(point: GridPoint, event: React.PointerEvent<HTMLElement>): void;
   checkboxClick(point: GridPoint, event: React.MouseEvent<HTMLElement>): void;
+  /** The arrow of a cell with options was pressed. */
+  openOptions(point: GridPoint): void;
   badgeClick(address: string, writeState: GridCellWriteState, event: React.MouseEvent<HTMLButtonElement>): void;
 }
 
@@ -62,6 +64,8 @@ export interface GridCellProps {
   /** COMP-02.3: resolved cell state; the class is already folded into `className`. */
   cellState?: ResolvedCellState;
   renderCell?(context: SpreadsheetCellRenderContext): ReactNode | undefined;
+  /** Draw the arrow that opens the cell's list of options. */
+  optionsToggle?: boolean;
   handlers: RefObject<GridCellHandlers>;
   left: number | string;
   top: number | string;
@@ -85,7 +89,7 @@ function sameFormat(a?: Partial<CellFormat>, b?: Partial<CellFormat>): boolean {
  * memo is not defeated by fresh closures each parent render.
  */
 export const GridCell = memo(function GridCell(props: GridCellProps) {
-  const { address, row, column, display, booleanValue, booleanEditable = false, isFormula, selected, active, loading, className, title, format, field, overflow, writeState, cellState, renderCell, handlers, left, top, width, height } = props;
+  const { address, row, column, display, booleanValue, booleanEditable = false, isFormula, selected, active, loading, className, title, format, field, overflow, writeState, cellState, renderCell, optionsToggle, handlers, left, top, width, height } = props;
   const point: GridPoint = { row, column };
   const defaultContent = booleanValue === undefined ? <span
     className={`${isFormula ? "formula-value" : ""}${display.includes("\n") ? " multiline" : ""}`}
@@ -112,6 +116,7 @@ export const GridCell = memo(function GridCell(props: GridCellProps) {
   const context: SpreadsheetCellRenderContext = { address, point, display, field, selected, active, loading, defaultContent };
   const stateTitle = cellState?.state === "diff" ? diffText(cellState) : cellStateLabel(cellState);
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the click is only the arrow's; Enter on the focused grid opens the same list
     // biome-ignore lint/a11y/useSemanticElements: virtualised grid — cells are absolutely positioned divs; the ARIA gridcell role is the sanctioned pattern
     <div
       role="gridcell"
@@ -138,7 +143,9 @@ export const GridCell = memo(function GridCell(props: GridCellProps) {
       onPointerEnter={() => handlers.current?.pointerEnter(point)}
       onDoubleClick={() => handlers.current?.doubleClick(point)}
       onContextMenu={(event) => handlers.current?.contextMenu(point, event)}
+      onClick={optionsToggle ? (event) => { if ((event.target as Element).closest(".cell-options-toggle")) handlers.current?.openOptions(point); } : undefined}
     >
+      {optionsToggle && <span className="cell-options-toggle" aria-hidden="true"><svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 1l3 3 3-3" /></svg></span>}
       {loading ? <span className="loading-placeholder" /> : cellState?.state === "diff" ? <span className="cell-diff">
         {cellState.before !== undefined && <del>{cellState.before}</del>}
         <ins>{cellState.after}</ins>
@@ -166,6 +173,7 @@ export const GridCell = memo(function GridCell(props: GridCellProps) {
   && prev.writeState === next.writeState
   && sameCellState(prev.cellState, next.cellState)
   && prev.renderCell === next.renderCell
+  && prev.optionsToggle === next.optionsToggle
   && prev.handlers === next.handlers
   && prev.left === next.left
   && prev.top === next.top

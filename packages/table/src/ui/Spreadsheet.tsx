@@ -11,6 +11,7 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { FormulaTokens } from "./FormulaTokens";
 import type { CellDisplaySpec } from "./cell-display";
+import { CellPopover, type CellPopoverProps } from "./cell-popover";
 import { renderCellDisplay } from "./cell-display-view";
 import { columnLabel, parseAddress } from "../engine/coordinates";
 import { Worksheet, type BindingResolver } from "../engine/workbook";
@@ -289,32 +290,29 @@ function writeFailureStatus(error: unknown, write: FieldWrite): WriteStatus {
 /** Focus an element once when it mounts — the autoFocus behaviour without the attribute. */
 const focusOnMount = (element: HTMLElement | null) => { element?.focus(); };
 
-/** Checkbox editor for option fields marked `multiple`; commits a comma-joined value. */
-function MultiOptionPicker({ options, current, onCommit, onCancel }: Readonly<{
+/** Checkbox list for option fields marked `multiple`; each tick rewrites the comma-joined draft. */
+function MultiOptionPicker({ options, current, cell, onChange, onCommit, onCancel }: Readonly<{
   options: readonly string[];
   current: string;
+  cell: CellPopoverProps["cell"];
+  onChange(value: string): void;
   onCommit(value: string): void;
   onCancel(): void;
 }>) {
-  const validOptions = new Set(options);
-  const selected = new Set(current.split(",").map((entry) => entry.trim()).filter((entry) => validOptions.has(entry)));
-  const [picked, setPicked] = useState<Set<string>>(selected);
-  return <fieldset className="typed-options multi" aria-label="Choose values">
+  const picked = new Set(current.split(",").map((entry) => entry.trim()).filter((entry) => options.includes(entry)));
+  const value = (next: Iterable<string>) => [...next].join(", ");
+  return <CellPopover cell={cell} minWidth={180} className="typed-options multi" role="group" aria-label="Choose values">
     {options.map((option) => <label key={option}>
       <input
         type="checkbox"
         checked={picked.has(option)}
-        onChange={(event) => setPicked((currentPicked) => {
-          const next = new Set(currentPicked);
-          if (event.target.checked) next.add(option); else next.delete(option);
-          return next;
-        })}
+        onChange={(event) => onChange(value(event.target.checked ? [...picked, option] : [...picked].filter((entry) => entry !== option)))}
       />
       <span>{option}</span>
     </label>)}
-    <button type="button" className="multi-apply" onClick={() => onCommit([...picked].join(", "))}>Apply</button>
+    <button type="button" className="multi-apply" onClick={() => onCommit(value(picked))}>Apply</button>
     <button type="button" onClick={onCancel}>Cancel</button>
-  </fieldset>;
+  </CellPopover>;
 }
 
 /** "client": the engine parses and evaluates "=..." formulas locally (default). "host": the host owns calculation, so "=..." inputs are kept as inert text and computed values arrive through hydration. */
@@ -1257,6 +1255,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const appendInRows = appendDisplayIndex !== undefined && appendDisplayIndex < viewRowCount;
   const appendBeyond = appendDisplayIndex !== undefined && (view !== undefined || appendIndex === rowCount);
   const draftRow = appendEnabled && editing?.row === appendDisplayIndex;
+  /** Whether cells of a column take their value from a list (a boolean has its own control). */
+  const showsOptions = (column: number) => {
+    const field = fieldByColumn.get(column);
+    return Boolean(field?.options?.length) && field?.dataType !== "boolean";
+  };
   const datasetHeaderHeight = columnGroups && columnGroups.length > 0 ? (columnGroups.some((group) => group.description) ? 40 : 20) : 0;
   const contentWidth = rowHeaderWidthResolved + columnVirtualizer.getTotalSize();
   const contentHeight = headerHeight + datasetHeaderHeight + rowVirtualizer.getTotalSize() + (appendBeyond ? (rowHeights[rowCount] ?? defaultRowHeight) : 0);
@@ -2033,9 +2036,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       sourceLabel: field?.sourceLabel,
       computedMark: showsComputedMark(computed, field?.source, field?.sourceLabel) ? CALC_SOURCE_LABEL : undefined,
       sortable: fieldIds[column] !== undefined,
+      options: !readOnly && field?.writable !== false && field?.dataType !== "boolean" && Boolean(field?.options?.length),
       values: values(),
     };
-  }, [columnDisplay, computedColumns, data, fieldByColumn, fieldIds, formats, worksheet]);
+  }, [columnDisplay, computedColumns, data, fieldByColumn, fieldIds, formats, readOnly, worksheet]);
 
   const autoFitColumn = (column = selection.focus.column) => {
     const content = columnContent(column);
@@ -2865,6 +2869,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     doubleClick: () => {},
     checkboxDown: () => {},
     checkboxClick: () => {},
+    openOptions: () => {},
     badgeClick: () => {},
     contextMenu: () => {},
   });
@@ -2971,6 +2976,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       skipTick.current = false;
       if (!skip) tickCell(point, event.shiftKey);
     },
+    openOptions: (point) => beginEdit(point),
     badgeClick: (address, writeState, event) => {
       event.stopPropagation();
       if (event.shiftKey) {
@@ -2981,6 +2987,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       } else if (writeState.status === "failed" || writeState.status === "conflict") runFieldWrite(writeState.write, writeState.before);
     },
   };
+
+  /** The cell being edited, for what opens from it. */
+  const editingCell = editing ? {
+    left: columnLeft(editing.column),
+    top: headerHeight + datasetHeaderHeight + rowOffsets[editing.row],
+    width: renderColumnWidths[editing.column],
+    height: rowHeightAt(editing.row),
+  } : undefined;
 
   // biome-ignore lint/a11y/useSemanticElements: virtualised grid — rows and cells are absolutely positioned divs, so the ARIA grid pattern on divs (single tab stop on the container) is the sanctioned approach; table elements are incompatible with virtualisation
   return <div
@@ -3050,14 +3064,17 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           ? conflictValueLabel(resolvedState.count ?? 2)
           : label ?? value;
         const checkbox = checkboxAt(row, column);
+        const optionsToggle = showsOptions(column) && !raw.startsWith("=") && canEdit(point)
+          && (row !== appendDisplayIndex || draftRow)
+          && selectCustomEditor(customEditors, { point, columnId: fieldIds[column], field }) === undefined;
         // Excel-style overflow: single-line text paints across adjacent
         // empty cells. The span clips itself at the first populated,
         // spilled, or still-loading neighbour.
         let overflow: { left: number; right: number } | undefined;
-        if (resolvedState === undefined && checkbox === undefined && value !== "" && !value.includes("\n") && !renderCell && !loading) {
+        if (resolvedState === undefined && checkbox === undefined && !optionsToggle && value !== "" && !value.includes("\n") && !renderCell && !loading) {
           const neighbourEmpty = (displayRow: number, c: number) => {
             const neighbourKey = cellKeyAt(displayRow, c);
-            if (neighbourKey === "") return false;
+            if (neighbourKey === "" || (showsOptions(c) && canEdit({ row: displayRow, column: c }))) return false;
             const neighbourSource = sourceRowOf(displayRow);
             return (data.get(neighbourKey) ?? "") === ""
               && worksheet.spills.value(neighbourKey) === undefined
@@ -3091,7 +3108,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           selected={selected}
           active={active}
           loading={loading}
-          className={`grid-cell${loading ? " loading-cell" : ""}${derived ? " dataset-derived" : ""}${row < frozenRowCount ? " frozen-row" : ""}${row === frozenRowCount - 1 ? " freeze-row-edge" : ""}${column < frozenColumnCount ? " frozen-column" : ""}${column === frozenColumnCount - 1 ? " freeze-column-edge" : ""}${row > 0 && rowHeightAt(row - 1) === 0 ? " after-hidden-row" : ""}${column > 0 && columnWidths[column - 1] === 0 ? " after-hidden-column" : ""}${writeState ? ` write-${writeState.status}` : ""}${annotation ? " annotated" : ""}${!canEdit(point) ? " read-only" : ""}${selected ? " in-selection" : ""}${active ? " active-cell" : ""}${overflow ? " spills" : ""}${cellStateClassName(resolvedState)}${row === appendDisplayIndex && draftRow ? " draft-row" : ""}`}
+          className={`grid-cell${loading ? " loading-cell" : ""}${derived ? " dataset-derived" : ""}${row < frozenRowCount ? " frozen-row" : ""}${row === frozenRowCount - 1 ? " freeze-row-edge" : ""}${column < frozenColumnCount ? " frozen-column" : ""}${column === frozenColumnCount - 1 ? " freeze-column-edge" : ""}${row > 0 && rowHeightAt(row - 1) === 0 ? " after-hidden-row" : ""}${column > 0 && columnWidths[column - 1] === 0 ? " after-hidden-column" : ""}${writeState ? ` write-${writeState.status}` : ""}${annotation ? " annotated" : ""}${!canEdit(point) ? " read-only" : ""}${selected ? " in-selection" : ""}${active ? " active-cell" : ""}${overflow ? " spills" : ""}${optionsToggle ? " has-options" : ""}${cellStateClassName(resolvedState)}${row === appendDisplayIndex && draftRow ? " draft-row" : ""}`}
           title={annotation ? [annotation.author, annotation.text].filter(Boolean).join(": ") : undefined}
           format={format}
           overflow={overflow}
@@ -3099,6 +3116,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           writeState={writeState}
           cellState={resolvedState}
           renderCell={renderCell}
+          optionsToggle={optionsToggle}
           handlers={cellHandlersRef}
           left={columnLeft(column)}
           top={row < frozenRowCount ? `calc(var(--sheet-scroll-top, 0px) + ${headerHeight + datasetHeaderHeight + rowOffsets[row]}px)` : headerHeight + datasetHeaderHeight + rowOffsets[row]}
@@ -3385,7 +3403,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           setValidationError(undefined);
         }}
         onBlur={(event) => {
-          if ((event.relatedTarget as HTMLElement | null)?.closest("[data-formula-bar]")) return;
+          if ((event.relatedTarget as HTMLElement | null)?.closest("[data-formula-bar], .cell-popover")) return;
           if (editEnded.current) return;
           finishEdit(true);
         }}
@@ -3465,17 +3483,25 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           cancel: () => finishEdit(false),
         })}
       </div>}
-      {editing && !activeCustomEditor && !draft.startsWith("=") && editingField?.multiple && editingField.options && <MultiOptionPicker
+      {editing && editingCell && !activeCustomEditor && !draft.startsWith("=") && editingField?.multiple && editingField.options && <MultiOptionPicker
         options={editingField.options}
         current={draft}
+        cell={editingCell}
+        onChange={(value) => {
+          setDraft(value);
+          setValidationError(undefined);
+          // Ticking a label focuses its checkbox; the keys belong to the editor.
+          viewportRef.current?.querySelector<HTMLElement>(".cell-editor")?.focus();
+        }}
         onCommit={(value) => finishEdit(true, undefined, value)}
         onCancel={() => finishEdit(false)}
       />}
-      {editing && !(editingField?.multiple && editingField.options) && !activeCustomEditor && !draft.startsWith("=") && (editingField?.dataType === "boolean" || editingField?.dataType === "relationship" || Boolean(editingField?.options?.length)) && (editingField?.dataType === "boolean" ? <div
+      {editing && editingCell && !(editingField?.multiple && editingField.options) && !activeCustomEditor && !draft.startsWith("=") && (editingField?.dataType === "boolean" || editingField?.dataType === "relationship" || Boolean(editingField?.options?.length)) && (editingField?.dataType === "boolean" ? <CellPopover
+        cell={editingCell}
+        minWidth={180}
         className="typed-options boolean"
         role="radiogroup"
         aria-label={`Choose ${editingField.label}`}
-        style={{ left: columnLeft(editing.column), top: headerHeight + datasetHeaderHeight + rowOffsets[Math.min(editing.row + 1, viewRowCount)] + 3, width: Math.max(renderColumnWidths[editing.column], 180) }}
       >
         {(editingField?.options ?? ["true", "false"]).map((option) => (
             // biome-ignore lint/a11y/useSemanticElements: button-as-radio inside a radiogroup is the intended pattern; a native input would not preserve editor focus or the button styling
@@ -3487,11 +3513,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => finishEdit(true, undefined, option)}
           >{option === "true" ? "✓ Yes" : "No"}</button>))}
-      </div> : <div
+      </CellPopover> : <CellPopover
+        cell={editingCell}
+        minWidth={180}
         className={`typed-options ${editingField?.dataType ?? "text"}`}
         role="listbox"
         aria-label={`Choose ${editingField?.label}`}
-        style={{ left: columnLeft(editing.column), top: headerHeight + datasetHeaderHeight + rowOffsets[Math.min(editing.row + 1, viewRowCount)] + 3, width: Math.max(renderColumnWidths[editing.column], 180) }}
       >
         {(editingField?.options ?? []).flatMap((option) => editingField?.dataType !== "relationship" || draft === "" || option.toLocaleLowerCase().includes(draft.toLocaleLowerCase()) ? [<button type="button"
             role="option"
@@ -3501,17 +3528,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => finishEdit(true, undefined, option)}
           >{option}</button>] : [])}
-      </div>)}
-      {editing && validationError && <div className="cell-validation" role="alert" style={{ left: columnLeft(editing.column), top: headerHeight + datasetHeaderHeight + rowOffsets[Math.min(editing.row + 1, viewRowCount)] + 3 }}>{validationError}</div>}
+      </CellPopover>)}
+      {editing && editingCell && validationError && <CellPopover cell={editingCell} side={editingField?.options?.length ? "above" : "below"} className="cell-validation" role="alert">{validationError}</CellPopover>}
       {showShortcutHelp && <div className="shortcut-backdrop"><section ref={shortcutHelpRef} className="shortcut-help" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1}>
         <header><strong>Keyboard shortcuts</strong><button type="button" aria-label="Close shortcuts" onClick={() => { setShowShortcutHelp(false); viewportRef.current?.focus(); }}>×</button></header>
         <dl><dt>Edit cell</dt><dd>Enter, F2 or type</dd><dt>Move through sheet</dt><dd>Arrows · Tab · Page Up/Down</dd><dt>Jump to data edge</dt><dd>Ctrl/Cmd + arrows</dd><dt>Select all</dt><dd>Ctrl/Cmd A or corner</dd><dt>Select row / column</dt><dd>Shift Space · Ctrl Space</dd><dt>Paste copied range</dt><dd>Enter</dd><dt>Move cells</dt><dd>Drag selection border</dd><dt>Fill down / right</dt><dd>Ctrl/Cmd D · R</dd><dt>Insert date / time</dt><dd>Ctrl/Cmd ; · Shift :</dd><dt>Insert / delete axis</dt><dd>Ctrl/Cmd Shift + · Ctrl/Cmd −</dd><dt>Find</dt><dd>Ctrl/Cmd F</dd><dt>Find and replace</dt><dd>Ctrl/Cmd Shift F</dd><dt>Undo / redo</dt><dd>Ctrl/Cmd Z · Shift Z</dd><dt>Paste values</dt><dd>Ctrl/Cmd Shift V</dd><dt>Absolute reference</dt><dd>F4</dd><dt>Extend selection</dt><dd>Shift + arrows</dd><dt>Tick checkbox</dt><dd>Space · Shift click for a range</dd><dt>Column menu</dt><dd>Menu or Shift F10</dd></dl>
       </section></div>}
-      {editing && suggestions.length > 0 && <div className="formula-suggestions" role="listbox" aria-label="Formula suggestions" style={{
-        left: columnLeft(editing.column),
-        top: headerHeight + datasetHeaderHeight + rowOffsets[Math.min(editing.row + 1, viewRowCount)] + 4,
-        width: Math.max(290, renderColumnWidths[editing.column]),
-      }}>
+      {editing && editingCell && suggestions.length > 0 && <CellPopover cell={editingCell} minWidth={290} className="formula-suggestions" role="listbox" aria-label="Formula suggestions">
         {suggestions.map((suggestion, index) => <button type="button"
           role="option"
           aria-selected={index === suggestionIndex}
@@ -3528,7 +3551,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           <strong>{suggestion.label}</strong>
           <small>{suggestion.detail}</small>
         </button>)}
-      </div>}
+      </CellPopover>}
       <div className="grid-announcer" role="status" aria-live="polite">{announcement}</div>
     </div>
   </div>;
