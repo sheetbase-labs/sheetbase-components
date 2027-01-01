@@ -540,6 +540,20 @@ export type SpreadsheetCellRenderContext = Readonly<{
   defaultContent: ReactNode;
 }>;
 
+/** Where to go once a custom editor's value is saved. */
+export type SpreadsheetCommitNext = Readonly<{
+  move?: "up" | "down" | "left" | "right";
+  /** Open the editor of the cell moved to, when it can be edited. */
+  edit?: boolean;
+}>;
+
+const COMMIT_MOVES: Readonly<Record<NonNullable<SpreadsheetCommitNext["move"]>, GridPoint>> = {
+  up: { row: -1, column: 0 },
+  down: { row: 1, column: 0 },
+  left: { row: 0, column: -1 },
+  right: { row: 0, column: 1 },
+};
+
 export type SpreadsheetCustomEditorContext = Readonly<{
   point: GridPoint;
   address: string;
@@ -549,7 +563,11 @@ export type SpreadsheetCustomEditorContext = Readonly<{
   /** The cell's current stored value (not the display label). */
   storedValue: string;
   initialDraft: string;
-  commit(value: string): void;
+  /**
+   * Saves the value and closes the editor. `move` then selects the next cell
+   * that way, and `edit` opens it. Nothing moves when the value is refused.
+   */
+  commit(value: string, next?: SpreadsheetCommitNext): void;
   cancel(): void;
 }>;
 
@@ -765,6 +783,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // A host's editor may open a dialog of its own; the cell is still in use.
   const selectionActive = activity.active || editing !== null;
   const drawSelection = showSelection === "always" || selectionActive;
+  /** Names each edit, so a new one starts a new editor, while one whose record moves keeps its own. */
+  const editCount = useRef(0);
   // Set when an edit is cancelled. Removing the focused editor fires a blur in
   // current Chromium, whose handler would otherwise commit the draft that
   // Escape just discarded.
@@ -1882,6 +1902,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     setSelection({ anchor: point, focus: point });
     setCopyRange(undefined);
     updateCutStatus(null);
+    editCount.current += 1;
     setEditing(point);
     setDraft(replaceWith ?? data.get(cellKeyAt(point.row, point.column)) ?? "");
     setSuggestionIndex(0);
@@ -1897,7 +1918,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     queueMicrotask(() => viewportRef.current?.focus({ preventScroll: true }));
   }, [appendDisplayIndex, datasetHeader, readOnly]);
 
-  const finishEdit = useCallback((save: boolean, movement?: GridPoint, explicitDraft?: string) => {
+  const finishEdit = useCallback((save: boolean, movement?: GridPoint, explicitDraft?: string, editNext = false) => {
     if (!editing) return;
     // Finishing an edit, by saving or discarding it, ends it: removing the
     // focused editor fires a blur whose handler must not commit it again.
@@ -1952,9 +1973,15 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       const point = { row: editing.row + movement.row, column: editing.column + movement.column };
       setSelection({ anchor: point, focus: point });
       queueMicrotask(() => reveal(point));
-    } else if (movement) move(movement, false);
+      if (editNext && canEdit(point)) { beginEdit(point); return; }
+    } else if (movement) {
+      move(movement, false);
+      const { focus } = moveSelection({ anchor: editing, focus: editing }, movement, viewRowCount, columnCount, false);
+      // Past the last cell there is nowhere to go on to, so the edit just ends.
+      if (editNext && !samePoint(focus, editing) && canEdit(focus)) { beginEdit(focus); return; }
+    }
     queueMicrotask(() => viewportRef.current?.focus());
-  }, [appendDisplayIndex, appendEnabled, appendSourceRow, commitMutation, data, datasetHeader, draft, editing, move, onRecordCreate, readOnly, reveal, runFieldWrite, sourceRowOf]);
+  }, [appendDisplayIndex, appendEnabled, appendSourceRow, beginEdit, canEdit, columnCount, commitMutation, data, datasetHeader, draft, editing, move, onRecordCreate, readOnly, reveal, runFieldWrite, sourceRowOf, viewRowCount]);
 
   const editActiveInput = useCallback((value: string) => {
     if (readOnly) return;
@@ -3392,6 +3419,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         height: rowHeightAt(editing.row) - 2,
       }} />}
       {editing && !activeCustomEditor && <input
+        key={`edit-${editCount.current}`}
         className={`cell-editor${draft.startsWith("=") ? " tokenised-input" : ""}`}
         ref={focusOnMount}
         type={!draft.startsWith("=") && editingField?.dataType === "number" ? "number" : !draft.startsWith("=") && editingField?.dataType === "date" ? "date" : editingField?.dataType === "datetime" ? "datetime-local" : "text"}
@@ -3472,6 +3500,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         }}
       />}
       {editing && activeCustomEditor && <div
+        key={`edit-${editCount.current}`}
         className="cell-editor custom-editor-host"
         style={{
           left: columnLeft(editing.column, 1),
@@ -3487,7 +3516,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           field: editingField,
           storedValue: data.get(cellKeyAt(editing.row, editing.column)) ?? "",
           initialDraft: draft,
-          commit: (value) => finishEdit(true, undefined, value),
+          commit: (value, next) => finishEdit(true, next?.move && COMMIT_MOVES[next.move], value, next?.edit),
           cancel: () => finishEdit(false),
         })}
       </div>}
