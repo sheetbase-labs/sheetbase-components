@@ -140,6 +140,32 @@ Row context-menu actions now receive `rows`: the selected rows when the menu ope
 
 The plain demo (`/`) uses `renderCell` for status badges and a `Copy column name` context-menu action as a working reference.
 
+## Cells owned by the host — `data` and `onCellsChange`
+
+With `initialData` the grid keeps its own copy of the cells and the host pushes changes in through the handle. An app that saves and validates its rows itself can keep the only copy instead:
+
+```tsx
+const data = useMemo(() => cellsFromRows(rows), [rows]);
+
+<Spreadsheet
+  data={data}
+  onCellsChange={(changes, source) => setRows((rows) => applyChanges(rows, changes))}
+  datasetHeader={{ fields, recordIdForRow: (row) => rows[row]?.id }}
+  rowCount={rows.length}
+  columnCount={fields.length}
+/>
+```
+
+- The grid draws exactly what `data` holds. An edit, paste, fill or clear calls `onCellsChange` and shows once the new map comes back. To refuse a change, don't apply it: the old value is still on screen and there is nothing left to undo. To refuse one and keep the editor open, return `false` from `beforeCellsChange`.
+- Pass a new `Map` for every change; the grid compares maps and never looks inside the same one twice. `hydrate` and `replaceData` do nothing in this mode.
+- Undo and redo call `onCellsChange` too, with source `"undo"` or `"redo"`, and go through `beforeCellsChange` first. `change.before` is what the cell holds now.
+- With `recordIdForRow`, undo entries name a record and field rather than an address, so they still reach the right cell after the host has added, removed or reordered rows. Entries whose record is gone are passed over. The selection and an open editor follow their record as well; if it is removed while being edited, the draft is dropped.
+- Without `recordIdForRow` there is no identity to follow and everything stays by address. Sorting then only changes `query`; the host orders its own rows.
+- Save from `onCellsChange`. `onFieldWrite` and `onFieldWrites` still fire for edits, but not for undo and redo.
+- Adding and removing rows is the host's job for a grid with record ids: see `onRowsInserted` and `onRowsRemoved` below.
+
+`onCellsChange` also works with `initialData`, as a notification after the grid has applied the change. The `/host-data` demo is a working example.
+
 ## Host hooks
 
 A bound host (an ELN sheet, an external dataset) keeps its own data-integrity rules in front of the grid's local commit pipeline through the seams below. They are additive: omitting all of them preserves the current behaviour exactly.
@@ -165,7 +191,8 @@ type SpreadsheetCellChange = {
 
 type SpreadsheetMutationSource =
   | "edit" | "paste" | "fill" | "clear"
-  | "move" | "replace" | "structure" | "sort" | "revert";
+  | "move" | "replace" | "structure" | "sort" | "revert"
+  | "undo" | "redo";   // only when the host owns the cells (`data`)
 ```
 
 ### Clipboard before-hooks — `clipboard`
@@ -265,6 +292,12 @@ A bound grid (`datasetHeader.recordIdForRow`) never reorders `data`: rows are re
 - Row heights, hidden rows, direct formats and conditional-format rules are stored against the owning row, so they travel with the record.
 - `onViewportChange` reports the stored rows behind the visible window (min/max) so a viewport loader keeps loading what the user sees.
 - `sortMode: "server"` (used by `PagedSpreadsheet`) keeps the old contract: the query goes to the host and no local view is applied.
+
+#### Holding the order still — `viewUpdates` and `onViewChange`
+
+By default the view is worked out again after every cell change, so editing a cell in the sorted or filtered column moves or hides its row. With `viewUpdates="on-query"` that happens only when the query or the set of records changes. Edited rows stay where they are until then, and `ref.refreshView()` sorts and filters again on request (also needed when values arrive after their records did). If the host only reorders its own rows, every record keeps its place on screen.
+
+`onViewChange({ rowIds, rows })` reports the records a bound grid shows, top to bottom, and the stored row behind each one. It fires after mount and whenever either list changes.
 
 The view primitives are exported for hosts and tests: `buildGridView(config)` → `{ rows, indexOf } | undefined`, plus `viewSourceRow`, `viewDisplayRow`, `viewCellKey`, `rowOffsetTable`, `compareGridValues` and `compareNullable`.
 

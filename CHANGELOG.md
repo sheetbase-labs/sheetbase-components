@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Added
+
+- **Table**: `data` and `onCellsChange` let the host own the cells. The grid shows what `data` holds and proposes every change, undo and redo included (sources `"undo"` and `"redo"`). The selection and an open editor follow their record when the host adds, removes or reorders rows.
+- **Table**: `viewUpdates="on-query"` keeps a local sort and filter still while cells are edited, `refreshView()` on the handle reapplies them, and `onViewChange` reports which records are shown.
+
+### Fixed
+
+- **Table**: undo and redo in a grid with record ids follow the record and field. They used to write to the old address, which was the wrong record once rows had been added, removed or reordered.
+- **Table**: a sorted or filtered grid no longer redraws without end when the host builds a new `datasetHeader` on every render and keeps the reported selection in state.
+
 ## [0.13.3] — 2027-01-01
 
 ### Changed
