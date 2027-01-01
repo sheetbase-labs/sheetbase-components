@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFormulaReference, applyFormulaSuggestion, applyTsvRows, buildWorksheet, changeGridStructure, clearRangeTargets, clearSelection, completeFormula, cycleAbsoluteReference, displayValue, edgeOfData, fillSelection, formulaErrorMessage, formulaReferenceRanges, formulaSuggestions, moveFormulaReference, moveRange, moveSelection, normaliseSelection, parseTsv, pasteTargetChanges, pasteTsv, populatedColumnSelection, renameSheetReferences, replaceAllText, selectionAddresses, selectionAggregates, selectionToTsv, shiftFormulaReferences, sortGridRows, usedRangeBounds, validateTypedCell } from "./model";
+import { applyFormulaReference, applyFormulaSuggestion, applyTsvRows, buildWorksheet, changeGridStructure, clearRangeTargets, clearSelection, completeFormula, cycleAbsoluteReference, displayValue, edgeOfData, fillSelection, formulaErrorMessage, formulaReferenceRanges, formulaSuggestions, moveFormulaReference, moveRange, moveSelection, normaliseSelection, parseTsv, pasteTargetChanges, pasteTsv, populatedColumnSelection, renameSheetReferences, replaceAllText, selectionAddresses, selectionAggregates, selectionToTsv, shiftFormulaReferences, sortGridRows, usedRangeBounds, validateTypedCell, type FillValue, type FillValueContext } from "./model";
 
 describe("grid model", () => {
   it("moves and extends a selection within bounds", () => {
@@ -368,5 +368,46 @@ describe("paste past the end of the grid", () => {
     const pasted = pasteTsv(new Map(), { row: 0, column: 0 }, "a\tb\tc\n1\t2\t3\n4\t5\t6\n7\t8\t9", 1_000, 3);
     expect(pasted.data.size).toBe(12);
     expect(pasted.selection.focus).toEqual({ row: 3, column: 2 });
+  });
+});
+
+describe("fillSelection with a column's own series", () => {
+  const nextWell: FillValue = ({ previous, step }) => {
+    const match = /^([A-H])(\d+)$/.exec(previous);
+    if (!match) return undefined;
+    const row = String.fromCharCode(match[1].charCodeAt(0) + Math.sign(step));
+    return row >= "A" && row <= "H" ? `${row}${match[2]}` : undefined;
+  };
+  const wells = (column: number) => column === 0 ? { fieldId: "well", fillValue: nextWell } : undefined;
+  const at = (row: number, column = 0) => ({ row, column });
+
+  it("continues down and up from the selection", () => {
+    const data = new Map([["A4", "C1"], ["A5", "D1"]]);
+    const result = fillSelection(data, { anchor: at(3), focus: at(4) }, at(6), 20, 2, undefined, undefined, wells);
+    expect([result.data.get("A6"), result.data.get("A7")]).toEqual(["E1", "F1"]);
+    const up = fillSelection(data, { anchor: at(3), focus: at(4) }, at(0), 20, 2, undefined, undefined, wells);
+    expect([up.data.get("A3"), up.data.get("A2"), up.data.get("A1")]).toEqual(["B1", "A1", undefined]);
+  });
+
+  it("stops where the series ends and leaves the cells past it alone", () => {
+    const data = new Map([["A1", "G1"], ["A3", "keep"], ["A4", "keep"]]);
+    const result = fillSelection(data, { anchor: at(0), focus: at(0) }, at(3), 20, 1, undefined, undefined, wells);
+    expect([result.data.get("A2"), result.data.get("A3"), result.data.get("A4")]).toEqual(["H1", "keep", "keep"]);
+    expect(result.intended.map((change) => change.address)).toEqual(["A2"]);
+  });
+
+  it("offers the grid's own value, and copies columns without a series", () => {
+    const seen: string[] = [];
+    const keep = (column: number) => column === 0 ? { fieldId: "n", fillValue: ({ defaultValue, step }: FillValueContext) => { seen.push(`${step}:${defaultValue}`); return defaultValue; } } : undefined;
+    const result = fillSelection(new Map([["A1", "2"], ["A2", "4"]]), { anchor: at(0), focus: at(1) }, at(3), 20, 1, undefined, undefined, keep);
+    expect(seen).toEqual(["1:6", "2:8"]);
+    expect(result.data.get("A4")).toBe("8");
+    const wide = fillSelection(new Map([["A1", "A1"], ["B1", "x"]]), { anchor: at(0), focus: at(0, 1) }, at(1, 1), 20, 2, undefined, undefined, wells);
+    expect([wide.data.get("A2"), wide.data.get("B2")]).toEqual(["B1", "x"]);
+  });
+
+  it("still shifts formulas instead of asking the host", () => {
+    const result = fillSelection(new Map([["A1", "=B1"]]), { anchor: at(0), focus: at(0) }, at(1), 20, 2, undefined, undefined, wells);
+    expect(result.data.get("A2")).toBe("=B2");
   });
 });
