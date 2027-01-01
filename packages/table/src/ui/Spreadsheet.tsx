@@ -75,7 +75,8 @@ import { CellStore } from "../grid/cell-store";
 import { adoptCreatedRecords, historyEntry, replayCells, type HistoryEntry } from "../grid/history";
 import { buildGridView, holdGridView, rowOffsetTable, viewCellKey, viewDisplayRow, viewQuerySignature, viewSourceRow, type GridView, type HeldGridView } from "../grid/view";
 import { resolveConditionalFormat, type ConditionalFormatRule } from "../grid/conditional-formatting";
-import { booleanCellValue, columnDisplayDefaults, formatCellDisplay } from "./column-display";
+import { columnDisplayDefaults, formatCellDisplay } from "./column-display";
+import { checkboxCell, toggledCheckbox, type CheckboxCell } from "./checkbox-cells";
 import { clampColumnWidth, columnMover, columnWidthLimits, moveColumnFormats, reconcileColumnSizing, sameColumnIds, type FormatSpan, type SpreadsheetColumn, type SpreadsheetColumnWidthChange } from "./column-sizing";
 import { measureColumnWidths, type ColumnContent, type MeasuredText } from "./measure-columns";
 import {
@@ -534,6 +535,8 @@ export type SpreadsheetCellRenderContext = Readonly<{
   selected: boolean;
   active: boolean;
   loading: boolean;
+  /** What the cell draws without `renderCell` (text, or a working checkbox), for a host that adds to it. */
+  defaultContent: ReactNode;
 }>;
 
 export type SpreadsheetCustomEditorContext = Readonly<{
@@ -2076,6 +2079,63 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     return () => window.clearTimeout(timer);
   }, [autoColumns, columnContent, columnSettings, columnSizing.ids, data.size, defaultRowHeight, fontsLoaded, setColumnWidths, theme]);
 
+  // ── Checkboxes in boolean columns ────────────────────────────────────────
+  const checkboxAt = (row: number, column: number): CheckboxCell | undefined => {
+    const field = fieldByColumn.get(column);
+    if (field?.dataType !== "boolean") return undefined;
+    const source = sourceRowOf(row);
+    if (source < 0) return undefined;
+    const point = { row: source, column };
+    const raw = data.get(cellKey(point)) ?? "";
+    const spilled = raw === "" && worksheet.spills.value(cellKey(point)) !== undefined;
+    const calculated = raw.startsWith("=") || spilled;
+    const value = calculated ? displayValue(worksheet, point) : raw;
+    const state = cellState ? resolveCellState(cellState(source, column))?.state : undefined;
+    return checkboxCell({
+      dataType: field.dataType,
+      value,
+      calculated,
+      replaced: state === "conflict" || state === "diff" || field.displayText?.(value) !== undefined,
+      canEdit: canEdit({ row, column }),
+      rowInUse: datasetHeader?.recordIdForRow?.(source) !== undefined
+        || (datasetHeader?.fields ?? []).some((item) => (data.get(cellKey({ row: source, column: item.column })) ?? "") !== ""),
+    });
+  };
+  /** Where the last tick was, by record and field, so Shift+click survives a sort. */
+  const lastTick = useRef<{ row: number; recordId?: string; column: string | number } | undefined>(undefined);
+  /** Set a block of checkboxes to one value as a single undoable edit. */
+  const tickRange = (block: Readonly<{ top: number; bottom: number; left: number; right: number }>, after: "true" | "false") => {
+    const cells: CellChange[] = [];
+    const intended: CellChange[] = [];
+    for (let row = block.top; row <= block.bottom; row += 1) {
+      for (let column = block.left; column <= block.right; column += 1) {
+        const box = checkboxAt(row, column);
+        if (!box || String(box.value) === after) continue;
+        const address = cellKeyAt(row, column);
+        const change = { address, before: data.get(address), after };
+        intended.push(change);
+        if (box.editable) cells.push(change);
+      }
+    }
+    const mutation = cellChangesMutation(intended.length > 1 ? "Edit cells" : "Edit cell", cells);
+    const outcome = commitMutation(beforeCellsChange && intended.length > cells.length ? { ...mutation, intended } : mutation, { source: "edit" });
+    if (outcome.status !== "applied") return;
+    const count = outcome.mutation.cells.length;
+    const word = after === "true" ? "ticked" : "unticked";
+    announce(count === 1 ? `${outcome.mutation.cells[0].address} ${word}` : `${count.toLocaleString()} cells ${word}`);
+  };
+  const tickCell = (point: GridPoint, throughLast: boolean) => {
+    const box = checkboxAt(point.row, point.column);
+    if (!box?.editable) return;
+    const column = columnIds[point.column] ?? point.column;
+    const last = lastTick.current;
+    const lastRow = throughLast && last?.column === column && last.recordId === datasetHeader?.recordIdForRow?.(last.row) ? displayRowOf(last.row) : -1;
+    const from = lastRow < 0 ? point.row : lastRow;
+    tickRange({ top: Math.min(from, point.row), bottom: Math.max(from, point.row), left: point.column, right: point.column }, toggledCheckbox(box.value));
+    const row = sourceRowOf(point.row);
+    lastTick.current = { row, recordId: datasetHeader?.recordIdForRow?.(row), column };
+  };
+
   // Ctrl+D / Ctrl+R: duplicate the leading edge (top row for down, left
   // column for right — Excel semantics) across the selection through the
   // autofill tiling helper, so formulas shift relatively. Single-cell (or
@@ -2423,6 +2483,16 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       if (command && event.shiftKey) selectWhole();
       else if (command) setSelection({ anchor: { row: 0, column: range.left }, focus: { row: viewRowCount - 1, column: range.right } });
       else setSelection({ anchor: { row: range.top, column: 0 }, focus: { row: range.bottom, column: columnCount - 1 } });
+      return;
+    }
+    // Space ticks a boolean cell, and a selection of them together. A cell the
+    // host draws itself shows no checkbox, so Space keeps opening its editor.
+    if (event.key === " " && !event.altKey && viewportRef.current?.querySelector(".grid-cell.active-cell .cell-boolean")) {
+      const box = checkboxAt(selection.focus.row, selection.focus.column);
+      event.preventDefault();
+      if (!box?.editable) return;
+      if (samePoint(selection.anchor, selection.focus)) tickCell(selection.focus, false);
+      else tickRange(range, toggledCheckbox(box.value));
       return;
     }
     // Ctrl/Cmd+Shift+= inserts and Ctrl/Cmd+- deletes when the selection
@@ -2790,9 +2860,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     pointerDown: () => {},
     pointerEnter: () => {},
     doubleClick: () => {},
+    checkboxDown: () => {},
+    checkboxClick: () => {},
     badgeClick: () => {},
     contextMenu: () => {},
   });
+  /** A press on a checkbox that picked a formula reference instead must not also tick it. */
+  const skipTick = useRef(false);
   cellHandlersRef.current = {
     contextMenu: (point, event) => {
       // Still editing means the draft was refused; leave it to be put right.
@@ -2881,6 +2955,19 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       } else if (dragSelecting.current) setSelection((current) => ({ ...current, focus: point }));
     },
     doubleClick: (point) => { if (!readOnly) beginEdit(point); },
+    checkboxDown: (point, event) => {
+      // While a formula is being written, pressing any cell picks a reference.
+      skipTick.current = Boolean(editing && draft.startsWith("="));
+      if (skipTick.current || event.button !== 0) return;
+      event.stopPropagation();
+      setSelection((current) => ({ anchor: event.shiftKey ? current.anchor : point, focus: point }));
+      viewportRef.current?.focus({ preventScroll: true });
+    },
+    checkboxClick: (point, event) => {
+      const skip = skipTick.current;
+      skipTick.current = false;
+      if (!skip) tickCell(point, event.shiftKey);
+    },
     badgeClick: (address, writeState, event) => {
       event.stopPropagation();
       if (event.shiftKey) {
@@ -2953,21 +3040,18 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         const format = conditionalFormat ? { ...baseFormat, ...conditionalFormat } : baseFormat;
         const value = formatCellDisplay(calculated, format, columnDisplay[column]);
         const resolvedState = cellState ? resolveCellState(cellState(sourceRow, column)) : undefined;
-        // A host label wins over the built-in rendering (and over the
-        // boolean checkbox, which reads the stored literal).
+        // A host label wins over the built-in rendering and the checkbox.
         const label = field?.displayText?.(calculated);
         // A conflict replaces the value with the design's "2 values" copy.
         const display = resolvedState?.state === "conflict"
           ? conflictValueLabel(resolvedState.count ?? 2)
           : label ?? value;
-        const booleanValue = resolvedState === undefined && label === undefined
-          ? booleanCellValue(field?.dataType, calculated)
-          : undefined;
+        const checkbox = checkboxAt(row, column);
         // Excel-style overflow: single-line text paints across adjacent
         // empty cells. The span clips itself at the first populated,
         // spilled, or still-loading neighbour.
         let overflow: { left: number; right: number } | undefined;
-        if (resolvedState === undefined && booleanValue === undefined && value !== "" && !value.includes("\n") && !renderCell && !loading) {
+        if (resolvedState === undefined && checkbox === undefined && value !== "" && !value.includes("\n") && !renderCell && !loading) {
           const neighbourEmpty = (displayRow: number, c: number) => {
             const neighbourKey = cellKeyAt(displayRow, c);
             if (neighbourKey === "") return false;
@@ -2998,7 +3082,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           row={row}
           column={column}
           display={display}
-          booleanValue={booleanValue}
+          booleanValue={checkbox?.value}
+          booleanEditable={checkbox?.editable}
           isFormula={raw.startsWith("=")}
           selected={selected}
           active={active}
@@ -3417,7 +3502,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       {editing && validationError && <div className="cell-validation" role="alert" style={{ left: columnLeft(editing.column), top: headerHeight + datasetHeaderHeight + rowOffsets[Math.min(editing.row + 1, viewRowCount)] + 3 }}>{validationError}</div>}
       {showShortcutHelp && <div className="shortcut-backdrop"><section ref={shortcutHelpRef} className="shortcut-help" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1}>
         <header><strong>Keyboard shortcuts</strong><button type="button" aria-label="Close shortcuts" onClick={() => { setShowShortcutHelp(false); viewportRef.current?.focus(); }}>×</button></header>
-        <dl><dt>Edit cell</dt><dd>Enter, F2 or type</dd><dt>Move through sheet</dt><dd>Arrows · Tab · Page Up/Down</dd><dt>Jump to data edge</dt><dd>Ctrl/Cmd + arrows</dd><dt>Select all</dt><dd>Ctrl/Cmd A or corner</dd><dt>Select row / column</dt><dd>Shift Space · Ctrl Space</dd><dt>Paste copied range</dt><dd>Enter</dd><dt>Move cells</dt><dd>Drag selection border</dd><dt>Fill down / right</dt><dd>Ctrl/Cmd D · R</dd><dt>Insert date / time</dt><dd>Ctrl/Cmd ; · Shift :</dd><dt>Insert / delete axis</dt><dd>Ctrl/Cmd Shift + · Ctrl/Cmd −</dd><dt>Find</dt><dd>Ctrl/Cmd F</dd><dt>Find and replace</dt><dd>Ctrl/Cmd Shift F</dd><dt>Undo / redo</dt><dd>Ctrl/Cmd Z · Shift Z</dd><dt>Paste values</dt><dd>Ctrl/Cmd Shift V</dd><dt>Absolute reference</dt><dd>F4</dd><dt>Extend selection</dt><dd>Shift + arrows</dd><dt>Column menu</dt><dd>Menu or Shift F10</dd></dl>
+        <dl><dt>Edit cell</dt><dd>Enter, F2 or type</dd><dt>Move through sheet</dt><dd>Arrows · Tab · Page Up/Down</dd><dt>Jump to data edge</dt><dd>Ctrl/Cmd + arrows</dd><dt>Select all</dt><dd>Ctrl/Cmd A or corner</dd><dt>Select row / column</dt><dd>Shift Space · Ctrl Space</dd><dt>Paste copied range</dt><dd>Enter</dd><dt>Move cells</dt><dd>Drag selection border</dd><dt>Fill down / right</dt><dd>Ctrl/Cmd D · R</dd><dt>Insert date / time</dt><dd>Ctrl/Cmd ; · Shift :</dd><dt>Insert / delete axis</dt><dd>Ctrl/Cmd Shift + · Ctrl/Cmd −</dd><dt>Find</dt><dd>Ctrl/Cmd F</dd><dt>Find and replace</dt><dd>Ctrl/Cmd Shift F</dd><dt>Undo / redo</dt><dd>Ctrl/Cmd Z · Shift Z</dd><dt>Paste values</dt><dd>Ctrl/Cmd Shift V</dd><dt>Absolute reference</dt><dd>F4</dd><dt>Extend selection</dt><dd>Shift + arrows</dd><dt>Tick checkbox</dt><dd>Space · Shift click for a range</dd><dt>Column menu</dt><dd>Menu or Shift F10</dd></dl>
       </section></div>}
       {editing && suggestions.length > 0 && <div className="formula-suggestions" role="listbox" aria-label="Formula suggestions" style={{
         left: columnLeft(editing.column),
