@@ -16,6 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - **Table**: boolean columns have real checkboxes. A click or Space ticks one, Space ticks a whole selection, and Shift+click sets every row from the last one ticked. Each is one undo step. A blank in a row in use shows a dashed box, so "not recorded" never looks like "no".
 - **Table**: `fillValue` on a dataset field continues the host's own series from the fill handle, such as plate positions, and stops where it returns `undefined`.
 - **Table**: `onColumnWidthsChange` also receives the column that changed and fires on undo and redo; `renderCell` receives `defaultContent`, to add to a cell instead of replacing it.
+- **Table**: cells with `options` show a small arrow that opens their list.
+- **Table**: `height="auto"` makes the grid as tall as its rows, so the page scrolls instead of the grid.
+- **Table**: a custom editor's `commit(value, { move: "down", edit: true })` saves, moves to the next cell and opens it.
+- **Table**: `hostManagesRows` leaves adding and removing rows to the host without needing record ids.
 
 ### Changed
 
@@ -24,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - **Table**: `onSelectionChange` fires when the selection changes and no longer when only the callback does.
 - **Table**: fitting a column (double-click its edge, the column menu or `autoFitColumn`) measures the text instead of counting characters, and no longer adds an undo step.
 - **Table**: checkboxes stay checkboxes while a cell is flagged, pending, unsynced or invalid, where they used to turn into the word "true".
+- **Table**: every rule in `styles.css` applies only inside `.sheetbase-scope`. It no longer sets the page's fonts, `body` margin and width, or its buttons and inputs. An app that leaned on those rules needs its own, and parts used outside a grid, such as `FormulaBar` or `TableControls`, need a parent with that class.
+- **Table**: a paste starts at the top left of the selection, whichever way it was dragged, and a single copied value fills the whole selection. Pasting something without text, such as a picture, no longer clears the cell.
 
 ### Fixed
 
@@ -34,6 +40,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - **Table**: menus stay inside the window, and typing in the column menu's filter no longer reaches the grid.
 - **Table**: deleting several rows, or inserting after a row, under a local sort or filter acts on the records on screen.
 - **Table**: adding columns to a mounted grid no longer leaves them without a width.
+- **Table**: option lists, the multi-select picker, validation messages and formula suggestions are no longer cut off by a short grid, a scrolling parent or a dialog.
+- **Table**: clicking an option's label in the multi-select picker ticks it instead of closing the list.
+- **Table**: columns without a group have the header background above them when other columns are grouped, and frozen headers and groups stay on top while the rest scroll.
+- **Table**: text in the column menu, the column picker and the conflict panel uses the text colour, so it can be read in every theme.
 
 ## [0.13.3] — 2027-01-01
 
