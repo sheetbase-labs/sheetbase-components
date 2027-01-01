@@ -12,12 +12,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - **Table**: `viewUpdates="on-query"` keeps a local sort and filter still while cells are edited, `refreshView()` on the handle reapplies them, and `onViewChange` reports which records are shown.
 - **Table**: `rowMenu` and `columnMenu` let the host choose what the menus hold: `false` turns one off, and a function gets the default items and returns the ones to show. Right-click on a cell opens the row menu.
 - **Table**: `onSelectionChange` also reports `top`, `left`, `bottom`, `right`, the selected records as `rowIds`, and whether the grid is in use as `active`. `keepSelectionWithin` names outside controls that count as using it.
+- **Table**: columns can change after mount with no new `key`. Widths, painted formats, the selection and an open editor follow their field when the host shows, hides or reorders columns, and scroll and focus stay put. The new `columns` prop sets `width`, `minWidth` and `maxWidth` by field id; `width: "auto"` fits the real text and keeps fitting.
+- **Table**: boolean columns have real checkboxes. A click or Space ticks one, Space ticks a whole selection, and Shift+click sets every row from the last one ticked. Each is one undo step. A blank in a row in use shows a dashed box, so "not recorded" never looks like "no".
+- **Table**: `fillValue` on a dataset field continues the host's own series from the fill handle, such as plate positions, and stops where it returns `undefined`.
+- **Table**: `onColumnWidthsChange` also receives the column that changed and fires on undo and redo; `renderCell` receives `defaultContent`, to add to a cell instead of replacing it.
 
 ### Changed
 
 - **Table**: the selection is drawn only while the grid is in use, so a page that opens with a grid no longer shows a chosen cell. `showSelection="always"` keeps the old look.
 - **Table**: insert, delete, auto-fit and hide in the row menu act on every selected row.
 - **Table**: `onSelectionChange` fires when the selection changes and no longer when only the callback does.
+- **Table**: fitting a column (double-click its edge, the column menu or `autoFitColumn`) measures the text instead of counting characters, and no longer adds an undo step.
+- **Table**: checkboxes stay checkboxes while a cell is flagged, pending, unsynced or invalid, where they used to turn into the word "true".
 
 ### Fixed
 
@@ -27,6 +33,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 - **Table**: the Menu key and Shift+F10 open the menu under the active column's header, or the row menu when whole rows are selected. It used to open near the top left of the window.
 - **Table**: menus stay inside the window, and typing in the column menu's filter no longer reaches the grid.
 - **Table**: deleting several rows, or inserting after a row, under a local sort or filter acts on the records on screen.
+- **Table**: adding columns to a mounted grid no longer leaves them without a width.
 
 ## [0.13.3] — 2027-01-01
 

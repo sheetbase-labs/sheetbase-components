@@ -45,7 +45,7 @@ The grid is one tab stop: arrows move between cells, Enter edits the active cell
 
 `Spreadsheet` and `SheetbaseTable` accept `readOnly`. It blocks cell edits, clear/cut/paste, autofill, row/column insert/delete, find-and-replace, direct formatting and annotations, and hides the fill handle, replace UI and structural menu items. Selection, navigation, copy, sorting, filtering, column layout and `hydrate` stay live; the grid exposes `aria-readonly`. `SheetbaseTable` also locks the formula bar and drops sheet add/rename/delete/move while read-only. `FormulaBar` accepts `readOnly` on its own for custom compositions.
 
-Typed dataset fields support text, number, date, boolean and relationship input. `required`, `writable`, `computed` and `options` define validation and editability independently of presentation. A `boolean` column renders its `true`/`false` values as a themed checkbox mark (`.cell-boolean`, an accessible `role="img"` with a True/False label) rather than the literal text; empty cells stay blank, a host `displayText` label wins over the mark, and the radiogroup editor is unchanged.
+Typed dataset fields support text, number, date, boolean and relationship input. `required`, `writable`, `computed` and `options` define validation and editability independently of presentation. A `boolean` column draws a checkbox for its `true`/`false` values. A click or Space ticks it, Space ticks every checkbox in a selection, and Shift+click sets every row from the last one ticked; each is one change set through `beforeCellsChange` with source `edit`. A blank cell in a row in use shows a dashed box (Delete returns a cell to it). Read-only and calculated cells show their value without accepting a tick, and a read-only blank shows nothing. Enter still opens the Yes/No editor, which also takes a formula.
 
 ## Table surface and presentation state
 
@@ -112,7 +112,7 @@ Both popovers render through portals (they cannot be clipped by the table wrappe
 
 Hosts can customise cells, editing and menus without forking the grid:
 
-- `renderCell(context)` replaces the content of a cell. Returning `undefined` keeps the built-in rendering (including the boolean mark). The context carries `address`, `point`, `display`, `field`, `selected`, `active` and `loading`; selection, keyboard handling and write-state badges are unaffected. `display` already includes a field's `displayText` label. `address` is the stored cell address (a bound write target), while `point` is the displayed coordinate — under a local view they differ.
+- `renderCell(context)` replaces the content of a cell. Returning `undefined` keeps the built-in rendering (including the checkbox of a boolean column). The context carries `address`, `point`, `display`, `field`, `selected`, `active`, `loading` and `defaultContent` (what the cell would draw, for a host that only adds to it); selection, keyboard handling and write-state badges are unaffected. `display` already includes a field's `displayText` label. `address` is the stored cell address (a bound write target), while `point` is the displayed coordinate — under a local view they differ.
 - `customEditors` replaces the built-in input for matched fields. `matches({ point, columnId, field })` selects the editor; `render({ point, address, columnId, field, storedValue, initialDraft, commit, cancel })` renders any input UI and calls `commit(value)` to save or `cancel()` to discard. `columnId` is the stable `fieldIds[column]` id, so record pickers and formula-reference editors can target a column by id even when it has no dataset field. `storedValue` and `address` are the stored cell's; `point` is the displayed coordinate.
 
 ```tsx
@@ -132,6 +132,35 @@ Hosts can customise cells, editing and menus without forking the grid:
 - `rowMenu` and `columnMenu` replace, reorder, trim or switch off the built-in items; see [Row and column menus](#row-and-column-menus--rowmenu--columnmenu).
 - `contextMenuActions` appends host actions to the column and row context menus. `onSelect({ axis, index, fieldId })` receives the menu target; Escape and the arrow-key navigation treat host actions like built-in items.
 - `columnMenuItems` appends host entries to the column header menu only. Both action types accept an optional `id` (used as the React key) and `disabled?(): boolean`; disabled entries are hidden.
+
+### Columns that change after mount
+
+Show, hide and reorder columns by passing new `fieldIds`, `columnCount` and `datasetHeader`, with the moved cells in the same update (`replaceData` in a layout effect). No new `key` is needed: widths, painted formats, the selection and an open editor follow their field id, and scroll and focus stay where they are. An editor whose column is hidden closes without saving. Notes kept by record and field follow too; notes kept by address stay at their address.
+
+```tsx
+<Spreadsheet
+  fieldIds={["well", "sample", "notes"]}
+  columns={[
+    { id: "well", width: 80, minWidth: 48 },
+    { id: "sample", width: "auto" },
+    { id: "notes", width: "auto", maxWidth: 300 },
+  ]}
+  {...props}
+/>
+```
+
+A width is applied when it changes, so a person can still resize a column; store what `onColumnWidthsChange(widths, { fieldId, width })` reports to keep it. `"auto"` fits the header and the widest displayed value, refits as they change, and takes no undo step. It measures text, so a wider node from `renderCell` needs a `minWidth`.
+
+### Continuing your own series
+
+`fillValue` on a dataset field supplies each next value when the fill handle is dragged or double-clicked:
+
+```tsx
+{ id: "well", label: "Well", column: 0,
+  fillValue: ({ previous, step }) => nextWell(previous, Math.sign(step)) }
+```
+
+`step` counts away from the selection, negative going up. Return `undefined` where the series ends and the cells past it are left alone, or `defaultValue` for the grid's own series or copy. `source` holds the selected values, for a series with a wider step. Formulas are always shifted, and Ctrl/Cmd+D still copies.
 
 ### Declarative cell displays
 
