@@ -9,6 +9,7 @@ import {
   resolveClipboardPayload,
   sameClauses,
   selectCustomEditor,
+  storedRowRuns,
   type SpreadsheetClipboardPayload,
 } from "./host-hooks";
 
@@ -251,5 +252,20 @@ describe("structural row hooks", () => {
     const before = vi.fn();
     expect(planRowStructure(request({ index: -3, count: 0, before }))).toEqual({ action: "local", rowIndex: 0, count: 1 });
     expect(before).toHaveBeenCalledWith(0, 1);
+  });
+});
+
+describe("storedRowRuns", () => {
+  it("is one run when the rows on screen are neighbours in the data", () => {
+    expect(storedRowRuns(2, 3, (row) => row)).toEqual([{ rowIndex: 2, count: 3 }]);
+  });
+
+  it("splits rows a sort brought together, last stored row first, and skips hidden ones", () => {
+    const view = [7, 2, 8, -1, 0];
+    expect(storedRowRuns(0, 5, (row) => view[row] ?? -1)).toEqual([
+      { rowIndex: 7, count: 2 },
+      { rowIndex: 2, count: 1 },
+      { rowIndex: 0, count: 1 },
+    ]);
   });
 });

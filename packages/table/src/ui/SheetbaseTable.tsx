@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { Spreadsheet, type SpreadsheetHandle, type SpreadsheetProps, type SpreadsheetSelection } from "./Spreadsheet";
+import { Spreadsheet, type SpreadsheetHandle, type SpreadsheetProps, type SpreadsheetSelection, type SpreadsheetSelectionChange } from "./Spreadsheet";
 import { FormulaBar, SheetBar, TableLayout, minimalTableSections, type SheetTab, type TableSectionConfig } from "./TableSections";
 
 export type SheetbaseTableProps = Readonly<{
@@ -23,7 +23,7 @@ export function SheetbaseTable({ spreadsheet, sections, sheets = noSheets, activ
   const tableRef = useRef<SpreadsheetHandle>(null);
   const [selection, setSelection] = useState<SpreadsheetSelection>({ address: "A1", range: "A1", input: "" });
   const [formula, setFormula] = useState("");
-  const onSelectionChange = useCallback((next: SpreadsheetSelection) => {
+  const onSelectionChange = useCallback((next: SpreadsheetSelectionChange) => {
     setSelection(next);
     setFormula(next.input);
     spreadsheet.onSelectionChange?.(next);

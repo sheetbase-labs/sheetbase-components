@@ -77,12 +77,12 @@ import { resolveConditionalFormat, type ConditionalFormatRule } from "../grid/co
 import { booleanCellValue, columnDisplayDefaults, formatCellDisplay } from "./column-display";
 import {
   buildCellChanges,
-  enabledMenuActions,
   planRowStructure,
   resolveBeforeCellsChange,
   resolveClipboardPayload,
   sameClauses,
   selectCustomEditor,
+  storedRowRuns,
   type SpreadsheetBeforeCellsChange,
   type SpreadsheetBeforeRowsChange,
   type SpreadsheetCellsChanged,
@@ -96,13 +96,16 @@ import {
 } from "./host-hooks";
 import { removeAnnotation as removeFromAnnotations, setAnnotation as setAnnotationIn, type CellAnnotation } from "./annotations";
 import { GridCell, type GridCellHandlers } from "./GridCell";
+import { ColumnMenu, RowMenu } from "./GridMenu";
+import { keepsNativeMenu, opensMenu, resolveMenuItems, type SpreadsheetColumnMenu, type SpreadsheetColumnMenuItem, type SpreadsheetMenuAction, type SpreadsheetMenuContext, type SpreadsheetRowMenu } from "./grid-menus";
+import { useGridActivity, type KeepSelectionWithin } from "./grid-activity";
+import { sameSelectionChange, selectedRecordIds } from "./selection-change";
 import {
   holdFieldWrite,
   type HeldFieldWrite,
 } from "./held-field-writes";
-import type { DatasetQuery, FilterClause, FilterOperator, SortClause } from "../data";
+import type { DatasetQuery, FilterClause, SortClause } from "../data";
 import { conflictWriteKeys, fieldWritesForMutation, type MutationFieldWrite } from "../data";
-import { buildFilterValue, ensureOperator, operatorLabel, operatorsForField } from "./filter-conditions";
 import { conflictValueLabel, cellStateClassName, resolveCellState, type CellState } from "./cell-state";
 import { appendRowCount, appendRowEnabled, appendRowIndex, appendRowLabel, firstWritableColumn, type AppendRowConfig } from "./append-row";
 import { enterIntent, focusOutsideGrid, tabIntent } from "./keyboard";
@@ -132,6 +135,18 @@ export type SpreadsheetSelection = {
   /** Status-bar aggregates over the selected cells; present only when the selection spans more than one cell. */
   aggregates?: SelectionAggregates;
 };
+
+/** What `onSelectionChange` reports. Bounds are displayed positions, inclusive at both ends. */
+export type SpreadsheetSelectionChange = SpreadsheetSelection & Readonly<{
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+  /** The selected records in displayed order; empty without `recordIdForRow`, and skipping rows that have no record yet. */
+  rowIds: readonly string[];
+  /** Whether someone is using the grid. False before it first has focus and once focus goes elsewhere. */
+  active: boolean;
+}>;
 
 export type SpreadsheetViewport = Readonly<{
   rowStart: number;
@@ -348,7 +363,16 @@ export type SpreadsheetProps = {
   readOnly?: boolean;
   /** Resolved light/dark theme owned by the grid itself. */
   theme?: "light" | "dark";
-  onSelectionChange?(selection: SpreadsheetSelection): void;
+  /** Called when the selection, what it covers, or whether the grid is in use changes; not when the callback itself does. */
+  onSelectionChange?(selection: SpreadsheetSelectionChange): void;
+  /**
+   * Controls outside the grid that keep its selection while they are used: a CSS
+   * selector or a test on the element. The package's own toolbars, formula bar
+   * and panels always do.
+   */
+  keepSelectionWithin?: KeepSelectionWithin;
+  /** When to draw the selection: while the grid is in use (default), or always. */
+  showSelection?: "active" | "always";
   onEditChange?(value: string): void;
   /** Audit/provenance hook: fired synchronously for every committed, undone, redone, or conflict-resolved mutation. Never blocks the grid when the sink throws. */
   onMutation?(mutation: GridMutation & { at: string; revision?: string; direction?: "backward" }): void;
@@ -446,6 +470,10 @@ export type SpreadsheetProps = {
   customEditors?: readonly SpreadsheetCustomEditor[];
   /** Extra actions appended to the column and row context menus. */
   contextMenuActions?: readonly SpreadsheetMenuAction[];
+  /** Chooses the row menu's items, or `false` for no row menu. It opens from row headers and cells. */
+  rowMenu?: SpreadsheetRowMenu;
+  /** Chooses the column menu's items, or `false` for no column menu. */
+  columnMenu?: SpreadsheetColumnMenu;
   /** Extra entries appended to the column header menu (the richer header-menu surface). */
   columnMenuItems?: readonly SpreadsheetMenuAction[];
   /**
@@ -474,24 +502,6 @@ export type SpreadsheetProps = {
   onRowsRemoved?: SpreadsheetRowsChanged;
 };
 
-function menuKeys(onClose: () => void) {
-  return (event: React.KeyboardEvent) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-      return;
-    }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled]), select, input"));
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    if (current < 0) return;
-    event.preventDefault();
-    const next = event.key === "ArrowDown" ? (current + 1) % items.length : (current - 1 + items.length) % items.length;
-    items[next]?.focus();
-  };
-}
-
 export type SpreadsheetCellRenderContext = Readonly<{
   address: string;
   point: GridPoint;
@@ -500,21 +510,6 @@ export type SpreadsheetCellRenderContext = Readonly<{
   selected: boolean;
   active: boolean;
   loading: boolean;
-}>;
-
-export type SpreadsheetMenuAction = Readonly<{
-  /** Stable id for host bookkeeping; the label is used when omitted. */
-  id?: string;
-  label: string;
-  /** Hidden from the menu when true. */
-  disabled?(): boolean;
-  onSelect(context: {
-    axis: "row" | "column";
-    index: number;
-    fieldId?: string;
-    /** Row menus only: the rows the action is for. The selected rows when the menu opened inside the selection, otherwise just `index`. */
-    rows?: readonly number[];
-  }): void;
 }>;
 
 export type SpreadsheetCustomEditorContext = Readonly<{
@@ -548,68 +543,6 @@ type SpreadsheetCommitOptions = Readonly<{
   /** Full intended target set for a bulk operation (see `GridMutation.intended`). */
   intended?: readonly CellChange[];
 }>;
-
-
-function ColumnContextMenu({ x, y, column, field, query, onQueryChange, onAutoFit, onHide, onMove, onFreeze, onUnfreeze, onFormat, headerActions, actions, onClose }: Readonly<{
-  x: number; y: number; column: number;
-  field?: DatasetHeaderConfig["fields"][number]; query: DatasetQuery;
-  onQueryChange?(query: DatasetQuery): void; onAutoFit(): void; onHide?(): void;
-  onMove?(direction: -1 | 1): void; onFreeze(): void; onUnfreeze?(): void; onFormat?(): void; onClose(): void;
-  headerActions?: readonly SpreadsheetMenuAction[];
-  actions?: readonly SpreadsheetMenuAction[];
-}>) {
-  const existing = field ? query.filters?.find((filter) => filter.fieldId === field.id) : undefined;
-  const [operator, setOperator] = useState<FilterOperator>(() => field ? ensureOperator(field, existing?.operator ?? "eq") : "eq");
-  const [value, setValue] = useState(existing && !Array.isArray(existing.value) && existing.value != null ? String(existing.value) : "");
-  const [value2, setValue2] = useState(existing?.operator === "between" && Array.isArray(existing.value) && existing.value[1] != null ? String(existing.value[1]) : "");
-  const [values, setValues] = useState<readonly string[]>(existing?.operator === "in" && Array.isArray(existing.value) ? existing.value.map(String) : []);
-  const sorts = query.sort ?? [];
-  const sortIndex = field ? sorts.findIndex((sort) => sort.fieldId === field.id) : -1;
-  const setSort = (direction?: "asc" | "desc") => {
-    if (!field) return;
-    const other = sorts.filter((sort) => sort.fieldId !== field.id);
-    onQueryChange?.({ ...query, sort: direction ? [...other, { fieldId: field.id, direction }] : other });
-  };
-  const applyFilter = () => {
-    if (!field) return;
-    const other = (query.filters ?? []).filter((filter) => filter.fieldId !== field.id);
-    const built = buildFilterValue(field, operator, { value, value2, values });
-    if (built === undefined) return;
-    onQueryChange?.({ ...query, filters: [...other, { fieldId: field.id, operator, ...built }] });
-  };
-  const clearFilter = () => field && onQueryChange?.({ ...query, filters: (query.filters ?? []).filter((filter) => filter.fieldId !== field.id) });
-  const operators = field ? operatorsForField(field) : [];
-  return <div
-    className="column-menu"
-    style={{ left: x, top: y }}
-    role="menu"
-    aria-label={`${field?.label ?? columnLabel(column)} column menu`}
-    tabIndex={-1}
-    ref={focusOnMount}
-    onKeyDown={menuKeys(onClose)}
-    onPointerDown={(event) => event.stopPropagation()}
-  >
-    <header><div><strong>{field?.label ?? columnLabel(column)}</strong><small>{field?.dataType ?? "column"}{sortIndex >= 0 ? ` · sort ${sortIndex + 1}` : ""}</small></div><button type="button" aria-label="Close menu" onClick={onClose}>×</button></header>
-    {field && <>
-      <section><div className="column-menu-label"><span className="column-menu-title">Sort</span></div><div className="column-menu-segment"><button type="button" className={sorts[sortIndex]?.direction === "asc" ? "active" : ""} onClick={() => setSort("asc")}>↑ Asc</button><button type="button" className={sorts[sortIndex]?.direction === "desc" ? "active" : ""} onClick={() => setSort("desc")}>↓ Desc</button><button type="button" onClick={() => setSort()}>Clear</button></div></section>
-      <section><div className="column-menu-label"><span className="column-menu-title">Filter</span>{(query.filters?.length ?? 0) > 1 && <select aria-label="Filter logic" value={query.filterLogic ?? "and"} onChange={(event) => onQueryChange?.({ ...query, filterLogic: event.target.value as "and" | "or" })}><option value="and">Match all</option><option value="or">Match any</option></select>}</div>
-        <select aria-label="Filter condition" value={operator} onChange={(event) => setOperator(event.target.value as FilterOperator)}>{operators.map((entry) => <option key={entry} value={entry}>{operatorLabel(entry, field)}</option>)}</select>
-        {(operator === "isNull" || operator === "notNull") ? null
-          : operator === "in" && field.options ? <select multiple aria-label="Filter values" size={Math.min(4, field.options.length)} value={[...values]} onChange={(event) => setValues(Array.from(event.target.selectedOptions, (option) => option.value))}>{field.options.map((option) => <option key={option}>{option}</option>)}</select>
-          : operator === "between" ? <div className="column-menu-between">
-            <input aria-label="Minimum value" type={field.dataType === "number" ? "number" : field.dataType === "date" ? "date" : field.dataType === "datetime" ? "datetime-local" : "text"} value={value} onChange={(event) => setValue(event.target.value)} />
-            <input aria-label="Maximum value" type={field.dataType === "number" ? "number" : field.dataType === "date" ? "date" : field.dataType === "datetime" ? "datetime-local" : "text"} value={value2} onChange={(event) => setValue2(event.target.value)} />
-          </div>
-          : operator === "withinLastDays" ? <input aria-label="Number of days" type="number" min={1} value={value} onChange={(event) => setValue(event.target.value)} />
-          : field.options && (operator === "eq" || operator === "neq") ? <select aria-label="Filter value" value={value} onChange={(event) => setValue(event.target.value)}><option value="">Choose…</option>{field.options.map((option) => <option key={option}>{option}</option>)}</select>
-          : field.dataType === "boolean" ? <select aria-label="Filter value" value={value} onChange={(event) => setValue(event.target.value)}><option value="true">True</option><option value="false">False</option></select>
-          : <input aria-label="Filter value" type={field.dataType === "number" ? "number" : field.dataType === "date" ? "date" : field.dataType === "datetime" ? "datetime-local" : "text"} value={value} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => event.key === "Enter" && applyFilter()} />}
-        <div className="column-menu-actions"><button type="button" className="primary" onClick={applyFilter}>Apply</button>{existing && <button type="button" onClick={clearFilter}>Remove</button>}</div>
-      </section>
-    </>}
-    <section className="column-menu-list"><button type="button" onClick={onAutoFit}>Auto-fit width</button>{onMove && <><button type="button" onClick={() => onMove(-1)}>Move left</button><button type="button" onClick={() => onMove(1)}>Move right</button></>}{onHide && <button type="button" onClick={onHide}>Hide column</button>}<button type="button" onClick={onFreeze}>Freeze through column</button>{onUnfreeze && <button type="button" onClick={onUnfreeze}>Unfreeze columns</button>}{onFormat && <button type="button" onClick={onFormat}>Conditional formatting…</button>}{enabledMenuActions([...(headerActions ?? []), ...(actions ?? [])]).map((action) => <button type="button" key={action.id ?? action.label} onClick={() => { action.onSelect({ axis: "column", index: column, fieldId: field?.id }); onClose(); }}>{action.label}</button>)}</section>
-  </div>;
-}
 
 
 /** The previous list when the next one has the same entries, so its identity can be depended on. */
@@ -650,6 +583,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   readOnly = false,
   theme = "light",
   onSelectionChange,
+  keepSelectionWithin,
+  showSelection = "active",
   onEditChange,
   onMutation,
   beforeCellsChange,
@@ -690,6 +625,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   sanitizeSvg,
   customEditors,
   contextMenuActions,
+  rowMenu,
+  columnMenu,
   columnMenuItems,
   clipboard,
   onReady,
@@ -793,6 +730,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const selectionRef = useRef(selection);
   useEffect(() => { selectionRef.current = selection; }, [selection]);
   const [editing, setEditing] = useState<GridPoint | null>(null);
+  const activity = useGridActivity(viewportRef, keepSelectionWithin);
+  const activateSelection = activity.activate;
+  // A host's editor may open a dialog of its own; the cell is still in use.
+  const selectionActive = activity.active || editing !== null;
+  const drawSelection = showSelection === "always" || selectionActive;
   // Set when an edit is cancelled. Removing the focused editor fires a blur in
   // current Chromium, whose handler would otherwise commit the draft that
   // Escape just discarded.
@@ -851,10 +793,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }, [defaultRowHeight, initialState, initialRowHeights]);
   const [frozenRowCount, setFrozenRowCount] = useState(initialState?.frozenRows ?? initialFrozenRows);
   const [frozenColumnCount, setFrozenColumnCount] = useState(initialState?.frozenColumns ?? initialFrozenColumns);
-  const [contextMenu, setContextMenu] = useState<{ axis: "row" | "column"; index: number; x: number; y: number }>();
+  const [contextMenu, setContextMenu] = useState<{ axis: "row" | "column"; index: number; fieldId?: string; x: number; y: number }>();
   const closeContextMenu = useCallback(() => {
     setContextMenu(undefined);
-    viewportRef.current?.focus();
+    viewportRef.current?.focus({ preventScroll: true });
   }, []);
   const [findPanel, setFindPanel] = useState<"find" | "replace">();
   const [findQuery, setFindQuery] = useState("");
@@ -1597,6 +1539,10 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     worksheet.renormalizeFormulas();
   }, [structuredRangeSignature, worksheet]);
 
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  onSelectionChangeRef.current = onSelectionChange;
+  const reportedSelection = useRef<{ selection: GridSelection; change: SpreadsheetSelectionChange } | undefined>(undefined);
+  const recordIdForRow = datasetHeader?.recordIdForRow;
   useEffect(() => {
     const address = cellKeyAt(selection.focus.row, selection.focus.column);
     const input = address === "" ? "" : data.get(address) ?? "";
@@ -1632,8 +1578,19 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const aggregates = area > 1
       ? selectionAggregates(data, selection, (point) => displayValue(worksheet, { row: sourceRowOf(point.row), column: point.column }), keyFor)
       : undefined;
-    onSelectionChange?.({ address, range: selectionLabel(selection), input, error: formulaErrorMessage(value), format: formats.get(sourceFocus) ?? {}, mixedFormats, aggregates });
-  }, [cellKeyAt, data, formats, keyFor, onSelectionChange, range.bottom, range.left, range.right, range.top, selection, sourceRowOf, worksheet]);
+    const change: SpreadsheetSelectionChange = {
+      address, range: selectionLabel(selection), input, error: formulaErrorMessage(value), format: formats.get(sourceFocus) ?? {}, mixedFormats, aggregates,
+      top: range.top, left: range.left, bottom: range.bottom, right: range.right,
+      rowIds: selectedRecordIds(range.top, range.bottom, sourceRowOf, recordIdForRow),
+      active: selectionActive,
+    };
+    // Hosts often rebuild `datasetHeader` every render, so this runs more often
+    // than anything changes. Picking the same cell again is still reported.
+    const reported = reportedSelection.current;
+    if (reported?.selection === selection && sameSelectionChange(reported.change, change)) return;
+    reportedSelection.current = { selection, change };
+    onSelectionChangeRef.current?.(change);
+  }, [cellKeyAt, data, formats, keyFor, range.bottom, range.left, range.right, range.top, recordIdForRow, selection, selectionActive, sourceRowOf, worksheet]);
 
   useEffect(() => {
     const finishDrag = () => {
@@ -1894,37 +1851,53 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     else beginEdit(selection.focus, value);
   }, [beginEdit, editing, readOnly, selection.focus]);
 
-  const autoFitRow = useCallback((row = selection.focus.row) => {
-    const source = sourceRowOf(row);
-    if (source < 0) return;
-    let lines = 1;
+  const autoFitRows = useCallback((rows: readonly number[]) => {
+    const lines = new Map<number, number>(rows.flatMap((row) => { const source = sourceRowOf(row); return source < 0 ? [] : [[source, 1] as const]; }));
+    if (lines.size === 0) return;
     for (const [address, value] of data) {
-      try { if (parseAddress(address).row === source) lines = Math.max(lines, value.split("\n").length); } catch { /* Ignore non-cell keys. */ }
+      if (!value.includes("\n")) continue;
+      try { const { row } = parseAddress(address); const current = lines.get(row); if (current !== undefined) lines.set(row, Math.max(current, value.split("\n").length)); } catch { /* Ignore non-cell keys. */ }
     }
-    const after = Math.max(defaultRowHeight, Math.min(180, lines * 20 + 11));
-    const next = [...rowHeights]; next[source] = after; setRowHeights(next); onRowHeightsChange?.(next);
-  }, [data, defaultRowHeight, onRowHeightsChange, rowHeights, selection.focus.row, sourceRowOf]);
-  const changeRows = useCallback((kind: "insert" | "delete", index = range.top, count = range.bottom - range.top + 1) => {
-    const plan = planRowStructure({
+    const next = [...rowHeights];
+    for (const [source, count] of lines) next[source] = Math.max(defaultRowHeight, Math.min(180, count * 20 + 11));
+    setRowHeights(next); onRowHeightsChange?.(next);
+  }, [data, defaultRowHeight, onRowHeightsChange, rowHeights, sourceRowOf]);
+  const autoFitRow = useCallback((row = selection.focus.row) => autoFitRows([row]), [autoFitRows, selection.focus.row]);
+  const setHeightOfRows = useCallback((rows: readonly number[], height: number) => {
+    const next = [...rowHeights];
+    for (const row of rows) { const source = sourceRowOf(row); if (source >= 0) next[source] = height; }
+    setRowHeights(next); onRowHeightsChange?.(next);
+  }, [onRowHeightsChange, rowHeights, sourceRowOf]);
+  /** `after` inserts below `index` rather than above it. */
+  const changeRows = useCallback((kind: "insert" | "delete", index = range.top, count = range.bottom - range.top + 1, after = false) => {
+    // Under a local sort or filter, neighbours on screen are not neighbours in
+    // the data, so a delete goes to the host as runs of stored rows, last first.
+    const runs = kind === "delete" && view
+      ? storedRowRuns(index, count, sourceRowOf)
+      : [{ rowIndex: sourceRowOf(Math.max(0, Math.trunc(index))), count }];
+    const plans = runs.map((run) => planRowStructure({
       kind: kind === "insert" ? "insert" : "remove",
-      index,
-      count,
+      index: run.rowIndex < 0 ? 0 : run.rowIndex + (after ? 1 : 0),
+      count: run.count,
       readOnly,
       bound,
-      sourceRowOf,
+      sourceRowOf: (row) => run.rowIndex < 0 ? -1 : row,
       before: kind === "insert" ? onBeforeRowsInsert : onBeforeRowsRemove,
-    });
-    if (plan.action === "none") return;
-    const after = kind === "insert" ? onRowsInserted : onRowsRemoved;
-    if (plan.action === "notify") {
-      // A bound grid keeps `data` in record order: the host persists the
-      // insert/delete against the record and pushes the rebuilt rows back.
-      after?.(plan.rowIndex, plan.count);
-      return;
+    }));
+    if (plans.some((plan) => plan.action === "none")) return;
+    const notify = kind === "insert" ? onRowsInserted : onRowsRemoved;
+    for (const plan of plans) {
+      if (plan.action === "none") continue;
+      if (plan.action === "notify") {
+        // A bound grid keeps `data` in record order: the host persists the
+        // insert/delete against the record and pushes the rebuilt rows back.
+        notify?.(plan.rowIndex, plan.count);
+        continue;
+      }
+      const outcome = commit(changeGridStructure(data, { axis: "row", index: plan.rowIndex, count: plan.count, kind }), `${kind === "insert" ? "Insert" : "Delete"} row${plan.count === 1 ? "" : "s"}`, undefined, { emitFieldWrites: false, source: "structure" });
+      if (outcome.status === "applied") notify?.(plan.rowIndex, plan.count);
     }
-    const outcome = commit(changeGridStructure(data, { axis: "row", index: plan.rowIndex, count: plan.count, kind }), `${kind === "insert" ? "Insert" : "Delete"} row${plan.count === 1 ? "" : "s"}`, undefined, { emitFieldWrites: false, source: "structure" });
-    if (outcome.status === "applied") after?.(plan.rowIndex, plan.count);
-  }, [bound, commit, data, onBeforeRowsInsert, onBeforeRowsRemove, onRowsInserted, onRowsRemoved, range.bottom, range.top, readOnly, sourceRowOf]);
+  }, [bound, commit, data, onBeforeRowsInsert, onBeforeRowsRemove, onRowsInserted, onRowsRemoved, range.bottom, range.top, readOnly, sourceRowOf, view]);
 
   const changeColumns = useCallback((kind: "insert" | "delete", index = range.left, count = range.right - range.left + 1) => {
     if (readOnly || bound) return;
@@ -1975,9 +1948,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const sourcePoint = parseAddress(match[0]);
     const point = { row: displayRowOf(sourcePoint.row), column: sourcePoint.column };
     setSelection({ anchor: point, focus: point });
+    // The search may have come from a host's own box: show what it found.
+    activateSelection();
     reveal(point);
     return match[0];
-  }, [data, displayRowOf, reveal]);
+  }, [activateSelection, data, displayRowOf, reveal]);
 
   const replaceAll = useCallback((query: string, replacement: string) => {
     if (readOnly || !query) return 0;
@@ -2136,6 +2111,89 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     setSuggestionIndex(0);
     return true;
   }, [data, datasetHeader, draft, editing, sourceRowOf]);
+  const menuContextFor = (menu: Readonly<{ axis: "row" | "column"; index: number; fieldId?: string }>, selected: GridSelection): SpreadsheetMenuContext => {
+    if (menu.axis === "column") return { axis: "column", index: menu.index, fieldId: fieldIds[menu.index] ?? fieldByColumn.get(menu.index)?.id };
+    const bounds = normaliseSelection(selected);
+    const rows: number[] = [];
+    if (menu.index < bounds.top || menu.index > bounds.bottom) rows.push(menu.index);
+    else for (let row = bounds.top; row <= Math.min(bounds.bottom, viewRowCount - 1); row++) if (row !== appendDisplayIndex) rows.push(row);
+    return { axis: "row", index: menu.index, fieldId: menu.fieldId, rows, rowIds: rows.flatMap((row) => recordIdForRow?.(sourceRowOf(row)) ?? []) };
+  };
+
+  const rowMenuItems = (context: SpreadsheetMenuContext): readonly SpreadsheetMenuAction[] => {
+    if (rowMenu === false) return [];
+    const rows = context.rows ?? [context.index];
+    const first = rows[0] ?? context.index;
+    const last = rows[rows.length - 1] ?? context.index;
+    const many = rows.length > 1;
+    const hidden = many ? rows.filter((row) => rowHeightAt(row) === 0) : [];
+    for (let row = first - 1; row >= 0 && rowHeightAt(row) === 0; row--) hidden.push(row);
+    const items: SpreadsheetMenuAction[] = [];
+    if (!readOnly && canInsertRows) items.push(
+      { id: "insert-before", label: many ? `Insert ${rows.length} before` : "Insert before", onSelect: () => changeRows("insert", first, rows.length) },
+      { id: "insert-after", label: many ? `Insert ${rows.length} after` : "Insert after", onSelect: () => changeRows("insert", last, rows.length, true) },
+    );
+    if (!readOnly && canRemoveRows) items.push({ id: "delete", label: many ? `Delete ${rows.length} rows` : "Delete row", onSelect: () => changeRows("delete", first, rows.length) });
+    items.push(
+      { id: "auto-fit", label: many ? `Auto-fit ${rows.length} rows` : "Auto-fit row", onSelect: () => autoFitRows(rows) },
+      { id: "hide", label: many ? `Hide ${rows.length} rows` : "Hide row", onSelect: () => setHeightOfRows(rows, 0) },
+    );
+    if (hidden.length > 0) items.push({ id: "unhide", label: hidden.length > 1 ? `Unhide ${hidden.length} rows` : many ? "Unhide row" : "Unhide previous row", onSelect: () => setHeightOfRows(hidden, defaultRowHeight) });
+    items.push({ id: "freeze", label: "Freeze through row", onSelect: () => setFrozenRowCount(context.index + 1) });
+    if (frozenRowCount > 0 || frozenColumnCount > 0) items.push({ id: "unfreeze", label: "Unfreeze panes", onSelect: () => { setFrozenRowCount(0); setFrozenColumnCount(0); } });
+    return resolveMenuItems(rowMenu, [...items, ...(contextMenuActions ?? [])], context);
+  };
+
+  const columnMenuItemsFor = (context: SpreadsheetMenuContext): readonly SpreadsheetColumnMenuItem[] => {
+    if (columnMenu === false) return [];
+    const column = context.index;
+    const fieldId = fieldIds[column];
+    const freeze = (count: number) => { setFrozenColumnCount(count); onFrozenColumnsChange?.(count); };
+    const items: SpreadsheetColumnMenuItem[] = [];
+    if (fieldByColumn.has(column)) items.push({ id: "sort", label: "Sort", control: true }, { id: "filter", label: "Filter", control: true });
+    items.push({ id: "auto-fit", label: "Auto-fit width", onSelect: () => autoFitColumn(column) });
+    if (onColumnMove) {
+      const moveBy = (direction: number) => { const target = column + direction; if (target >= 0 && target < columnCount) onColumnMove(column, target); };
+      items.push({ id: "move-left", label: "Move left", onSelect: () => moveBy(-1) }, { id: "move-right", label: "Move right", onSelect: () => moveBy(1) });
+    }
+    if (fieldId && onColumnVisibilityChange) items.push({ id: "hide", label: "Hide column", onSelect: () => onColumnVisibilityChange(fieldId, false) });
+    items.push({ id: "freeze", label: "Freeze through column", onSelect: () => freeze(column + 1) });
+    if (frozenColumnCount > 0) items.push({ id: "unfreeze", label: "Unfreeze columns", onSelect: () => freeze(0) });
+    if (onConditionalFormattingRequest) items.push({ id: "conditional-formatting", label: "Conditional formatting…", onSelect: () => onConditionalFormattingRequest(fieldId, column) });
+    return resolveMenuItems(columnMenu, [...items, ...(columnMenuItems ?? []), ...(contextMenuActions ?? [])], context);
+  };
+
+  /** Selects what the menu is for and opens it. False when there is no menu to open, so the browser's own can. */
+  const openMenu = (menu: NonNullable<typeof contextMenu>, selected: GridSelection): boolean => {
+    dragSelecting.current = false;
+    if (selected !== selection) setSelection(selected);
+    const context = menuContextFor(menu, selected);
+    if ((menu.axis === "row" ? rowMenuItems(context) : columnMenuItemsFor(context)).length === 0) return false;
+    setContextMenu(menu);
+    return true;
+  };
+
+  /** The Menu key and Shift+F10: the row menu for whole rows, otherwise the active column's. */
+  const openMenuFromKeyboard = (): boolean => {
+    const root = viewportRef.current;
+    if (!root) return false;
+    const { row, column } = selection.focus;
+    reveal(selection.focus);
+    const box = root.getBoundingClientRect();
+    const headerBottom = headerHeight + datasetHeaderHeight;
+    const along = (offset: number, size: number, scrolled: number, limit: number) => Math.max(0, Math.min(offset + size - scrolled, limit));
+    const openRow = () => openMenu({
+      axis: "row", index: row, x: box.left + rowHeaderWidthResolved,
+      y: box.top + along(headerBottom + rowOffsets[row], rowHeightAt(row), row < frozenRowCount ? 0 : root.scrollTop, root.clientHeight),
+    }, selection);
+    const openColumn = () => openMenu({
+      axis: "column", index: column, y: box.top + headerBottom + 4,
+      x: box.left + along(rowHeaderWidthResolved + columnOffsets[column], renderColumnWidths[column] / 2, column < frozenColumnCount ? 0 : root.scrollLeft, root.clientWidth),
+    }, selection);
+    const wholeRows = columnCount > 1 && range.left === 0 && range.right === columnCount - 1 && !(range.top === 0 && range.bottom === viewRowCount - 1);
+    return wholeRows ? openRow() || openColumn() : openColumn() || openRow();
+  };
+
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (editing) return;
     const command = event.metaKey || event.ctrlKey;
@@ -2303,14 +2361,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       return;
     }
     if (event.key === "F2") { event.preventDefault(); if (!readOnly) beginEdit(selection.focus); return; }
-    const openColumnMenuAt = (column: number) => {
-      const header = viewportRef.current?.querySelector<HTMLDivElement>(`[role="columnheader"][data-column="${column}"]`);
-      const rect = header?.getBoundingClientRect();
-      setContextMenu({ axis: "column", index: column, x: rect ? rect.left + rect.width / 2 : 160, y: rect ? rect.bottom + 4 : 160 });
-    };
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-      event.preventDefault();
-      openColumnMenuAt(selection.focus.column);
+      if (openMenuFromKeyboard()) event.preventDefault();
       return;
     }
     if (event.key === "Backspace" || event.key === "Delete") {
@@ -2576,10 +2628,18 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     pointerEnter: () => {},
     doubleClick: () => {},
     badgeClick: () => {},
+    contextMenu: () => {},
   });
   cellHandlersRef.current = {
+    contextMenu: (point, event) => {
+      // Still editing means the draft was refused; leave it to be put right.
+      if (editing || point.row === appendDisplayIndex || event.isDefaultPrevented() || keepsNativeMenu(event.target)) return;
+      const inside = point.row >= range.top && point.row <= range.bottom && point.column >= range.left && point.column <= range.right;
+      const opened = openMenu({ axis: "row", index: point.row, fieldId: fieldIds[point.column], x: event.clientX, y: event.clientY }, inside ? selection : { anchor: point, focus: point });
+      if (opened) event.preventDefault();
+    },
     pointerDown: (point, event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || opensMenu(event)) return;
       const clickStart = typeof performance !== "undefined" ? performance.now() : 0;
       if (editing && draft.startsWith("=")) {
         event.preventDefault();
@@ -2680,6 +2740,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     aria-readonly={readOnly || undefined}
     aria-rowcount={viewRowCount}
     aria-colcount={columnCount}
+    onFocus={activity.onFocus}
     onKeyDown={onKeyDown}
     onCopy={onCopy}
     onCut={onCut}
@@ -2698,8 +2759,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         const key = sourceRow < 0 ? "" : cellKey({ row: sourceRow, column });
         const field = fieldByColumn.get(column);
         const derived = field?.source === "dataset" || field?.source === "calc";
-        const active = samePoint(point, selection.focus);
-        const selected = row >= range.top && row <= range.bottom && column >= range.left && column <= range.right;
+        const active = drawSelection && samePoint(point, selection.focus);
+        const selected = drawSelection && row >= range.top && row <= range.bottom && column >= range.left && column <= range.right;
         const raw = data.get(key) ?? "";
         // Dynamic-array children have no `data` entry; resolve them through the
         // worksheet spill store so SEQUENCE/UNIQUE/SORT results actually paint.
@@ -2803,17 +2864,22 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         role="rowheader"
         tabIndex={-1}
         aria-label={isAppendRow ? appendRowLabel(appendRow) : String(row + 1)}
-        aria-selected={!isAppendRow && row >= range.top && row <= range.bottom}
-        className={`row-header${!isAppendRow && row >= range.top && row <= range.bottom ? " selected-header" : ""}${isAppendRow ? " append-row-header" : ""}`}
+        aria-selected={drawSelection && !isAppendRow && row >= range.top && row <= range.bottom}
+        className={`row-header${drawSelection && !isAppendRow && row >= range.top && row <= range.bottom ? " selected-header" : ""}${isAppendRow ? " append-row-header" : ""}`}
         key={`row-${row}`}
         style={{ left: "var(--sheet-scroll-left, 0px)", top: headerHeight + datasetHeaderHeight + rowOffsets[row], width: rowHeaderWidthResolved, height: rowHeightAt(row) }}
-        onPointerDown={() => {
+        onPointerDown={(event) => {
+          if (opensMenu(event)) return;
           if (isAppendRow) { selectAppendRow(); return; }
           dragSelecting.current = true;
           setSelection({ anchor: { row, column: 0 }, focus: { row, column: columnCount - 1 } });
           viewportRef.current?.focus({ preventScroll: true });
         }}
-        onContextMenu={(event) => { event.preventDefault(); if (!isAppendRow) setContextMenu({ axis: "row", index: row, x: event.clientX, y: event.clientY }); }}
+        onContextMenu={(event) => {
+          if (isAppendRow) { event.preventDefault(); return; }
+          const inside = range.left === 0 && range.right === columnCount - 1 && row >= range.top && row <= range.bottom;
+          if (openMenu({ axis: "row", index: row, x: event.clientX, y: event.clientY }, inside ? selection : { anchor: { row, column: 0 }, focus: { row, column: columnCount - 1 } })) event.preventDefault();
+        }}
       >{isAppendRow ? (draftRow ? "new" : "+") : row + 1}{!isAppendRow && <hr className="row-resizer" aria-orientation="horizontal" aria-label={`Resize row ${row + 1}`} aria-valuenow={rowHeightAt(row)} aria-valuemin={20} aria-valuemax={240} tabIndex={0} onPointerDown={(event) => resizeRow(row, event)} onKeyDown={(event) => resizeRowWithKeys(row, event)} onDoubleClick={(event) => { event.stopPropagation(); autoFitRow(row); }} />}</div>);
       })}
 
@@ -2859,8 +2925,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         role="columnheader"
         tabIndex={-1}
         aria-label={`${columnLabel(column)} ${field?.label ?? columnLabel(column)}`}
-        aria-selected={column >= range.left && column <= range.right}
-        className={`column-header${column >= range.left && column <= range.right ? " selected-header" : ""}${column > 0 && columnWidths[column - 1] === 0 ? " after-hidden-column" : ""}`}
+        aria-selected={drawSelection && column >= range.left && column <= range.right}
+        className={`column-header${drawSelection && column >= range.left && column <= range.right ? " selected-header" : ""}${column > 0 && columnWidths[column - 1] === 0 ? " after-hidden-column" : ""}`}
         key={`column-${column}`}
         draggable={Boolean(onColumnMove)}
         style={{
@@ -2876,11 +2942,15 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             selectFormulaColumn(column, event.metaKey || event.ctrlKey);
             return;
           }
+          if (opensMenu(event)) return;
           dragSelecting.current = true;
           setSelection({ anchor: { row: 0, column }, focus: { row: viewRowCount - 1, column } });
           viewportRef.current?.focus({ preventScroll: true });
         }}
-        onContextMenu={(event) => { event.preventDefault(); setContextMenu({ axis: "column", index: column, x: event.clientX, y: event.clientY }); }}
+        onContextMenu={(event) => {
+          const inside = range.top === 0 && range.bottom === viewRowCount - 1 && column >= range.left && column <= range.right;
+          if (openMenu({ axis: "column", index: column, x: event.clientX, y: event.clientY }, inside ? selection : { anchor: { row: 0, column }, focus: { row: viewRowCount - 1, column } })) event.preventDefault();
+        }}
         onDragStart={(event) => { event.dataTransfer.setData("application/x-sheetbase-column", String(column)); event.dataTransfer.effectAllowed = "move"; }}
         onDragOver={(event) => { if (onColumnMove) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }}
         onDrop={(event) => { event.preventDefault(); const from = Number(event.dataTransfer.getData("application/x-sheetbase-column")); if (Number.isInteger(from) && from !== column) onColumnMove?.(from, column); }}
@@ -2930,19 +3000,13 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         {findPanel === "replace" && !readOnly && <button type="button" onClick={() => replaceAll(findQuery, replacement)}>Replace all</button>}
         <button type="button" aria-label="Close find" onClick={() => { setFindPanel(undefined); viewportRef.current?.focus(); }}>×</button>
       </search>}
-      {contextMenu?.axis === "column" && <ColumnContextMenu x={contextMenu.x} y={contextMenu.y} column={contextMenu.index} field={datasetHeader?.fields.find((field) => field.column === contextMenu.index)} query={query} onQueryChange={applyQuery} actions={contextMenuActions} headerActions={columnMenuItems} onAutoFit={() => { autoFitColumn(contextMenu.index); closeContextMenu(); }} onMove={onColumnMove ? (direction) => { const target = contextMenu.index + direction; if (target >= 0 && target < columnCount) onColumnMove(contextMenu.index, target); closeContextMenu(); } : undefined} onHide={fieldIds[contextMenu.index] && onColumnVisibilityChange ? () => { const fieldId = fieldIds[contextMenu.index]; if (!fieldId) return; onColumnVisibilityChange(fieldId, false); closeContextMenu(); } : undefined} onFreeze={() => { const count = contextMenu.index + 1; setFrozenColumnCount(count); onFrozenColumnsChange?.(count); closeContextMenu(); }} onUnfreeze={frozenColumnCount ? () => { setFrozenColumnCount(0); onFrozenColumnsChange?.(0); closeContextMenu(); } : undefined} onFormat={onConditionalFormattingRequest ? () => { onConditionalFormattingRequest(fieldIds[contextMenu.index], contextMenu.index); closeContextMenu(); } : undefined} onClose={closeContextMenu} />}
-      {contextMenu?.axis === "row" && <div className="grid-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }} role="menu" aria-label="Row menu" tabIndex={-1} ref={focusOnMount} onKeyDown={menuKeys(closeContextMenu)} onPointerDown={(event) => event.stopPropagation()}>
-        {!readOnly && canInsertRows && <button type="button" onClick={() => { if (contextMenu.axis === "row") changeRows("insert", contextMenu.index, 1); closeContextMenu(); }}>Insert before</button>}
-        {!readOnly && canInsertRows && <button type="button" onClick={() => { if (contextMenu.axis === "row") changeRows("insert", contextMenu.index + 1, 1); closeContextMenu(); }}>Insert after</button>}
-        {!readOnly && canRemoveRows && <button type="button" onClick={() => { if (contextMenu.axis === "row") changeRows("delete", contextMenu.index, 1); closeContextMenu(); }}>Delete {contextMenu.axis}</button>}
-        {contextMenu.axis === "row" && <button type="button" onClick={() => { autoFitRow(contextMenu.index); closeContextMenu(); }}>Auto-fit row</button>}
-        {contextMenu.axis === "row" && <button type="button" onClick={() => { const source = sourceRowOf(contextMenu.index); if (source < 0) { closeContextMenu(); return; } const next = [...rowHeights]; next[source] = 0; setRowHeights(next); onRowHeightsChange?.(next); closeContextMenu(); }}>Hide row</button>}
-        {contextMenu.axis === "row" && contextMenu.index > 0 && rowHeightAt(contextMenu.index - 1) === 0 && <button type="button" onClick={() => { const source = sourceRowOf(contextMenu.index - 1); if (source < 0) { closeContextMenu(); return; } const next = [...rowHeights]; next[source] = defaultRowHeight; setRowHeights(next); onRowHeightsChange?.(next); closeContextMenu(); }}>Unhide previous row</button>}
-        {contextMenu.axis === "row" && <button type="button" onClick={() => { setFrozenRowCount(contextMenu.index + 1); closeContextMenu(); }}>Freeze through row</button>}
-        {(frozenRowCount > 0 || frozenColumnCount > 0) && <button type="button" onClick={() => { setFrozenRowCount(0); setFrozenColumnCount(0); closeContextMenu(); }}>Unfreeze panes</button>}
-        {enabledMenuActions(contextMenuActions).map((action) => <button type="button" key={action.id ?? action.label} onClick={() => { action.onSelect({ axis: "row", index: contextMenu.index, rows: contextMenu.index >= range.top && contextMenu.index <= range.bottom ? Array.from({ length: range.bottom - range.top + 1 }, (_, i) => range.top + i) : [contextMenu.index] }); closeContextMenu(); }}>{action.label}</button>)}
-      </div>}
-
+      {contextMenu && (() => {
+        const context = menuContextFor(contextMenu, selection);
+        const { x, y } = contextMenu;
+        return contextMenu.axis === "column"
+          ? <ColumnMenu x={x} y={y} items={columnMenuItemsFor(context)} context={context} field={fieldByColumn.get(contextMenu.index)} query={query} onQueryChange={applyQuery} onClose={closeContextMenu} />
+          : <RowMenu x={x} y={y} items={rowMenuItems(context)} context={context} onClose={closeContextMenu} />;
+      })()}
 
       {rowHeaders && <div className="grid-corner" style={{ left: "var(--sheet-scroll-left, 0px)", top: "var(--sheet-scroll-top, 0px)", width: rowHeaderWidthResolved, height: headerHeight + datasetHeaderHeight }}
         title="Select all (Ctrl/Cmd+A)"
@@ -2952,7 +3016,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
           viewportRef.current?.focus({ preventScroll: true });
         }}
       />}
-      <div className={`selection-outline${fillTarget ? " filling" : ""}${selectionIsCopySource ? " copied" : ""}`} style={{
+      {drawSelection && <div className={`selection-outline${fillTarget ? " filling" : ""}${selectionIsCopySource ? " copied" : ""}`} style={{
         left: columnLeft(previewRange.left),
         top: headerHeight + datasetHeaderHeight + (rowOffsets[previewRange.top] ?? 0),
         width: (columnOffsets[previewRange.right + 1] - columnOffsets[previewRange.left]) || 0,
@@ -2988,7 +3052,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             if (outcome.status !== "rejected") setSelection(filled.selection);
           }}
         />}
-      </div>
+      </div>}
 
       {copyBox && <svg
         className="copy-outline"
@@ -3014,7 +3078,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         }}
       />}
 
-      {spillBox && <div
+      {drawSelection && spillBox && <div
         className="spill-range"
         aria-hidden="true"
         style={{

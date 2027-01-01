@@ -1,5 +1,7 @@
 export * from "./Spreadsheet";
 export * from "./host-hooks";
+export * from "./grid-menus";
+export type { KeepSelectionWithin } from "./grid-activity";
 export * from "./TableSections";
 export * from "./SheetbaseTable";
 export * from "./TableWorkbook";

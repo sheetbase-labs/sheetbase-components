@@ -223,6 +223,25 @@ export function planRowStructure(request: RowStructureRequest): RowStructurePlan
   return { action: request.bound ? "notify" : "local", rowIndex, count };
 }
 
+/**
+ * The stored rows behind a run of displayed rows, as contiguous runs with the
+ * last first, so acting on one never shifts the next. Hidden rows are skipped.
+ */
+export function storedRowRuns(index: number, count: number, sourceRowOf: (row: number) => number): { rowIndex: number; count: number }[] {
+  const stored: number[] = [];
+  for (let row = Math.max(0, Math.trunc(index)); row < Math.trunc(index) + Math.max(1, Math.trunc(count)); row++) {
+    const source = sourceRowOf(row);
+    if (source >= 0) stored.push(source);
+  }
+  stored.sort((a, b) => b - a);
+  const runs: { rowIndex: number; count: number }[] = [];
+  for (const row of stored) {
+    const run = runs[runs.length - 1];
+    if (run && run.rowIndex === row + 1) { run.rowIndex = row; run.count++; } else runs.push({ rowIndex: row, count: 1 });
+  }
+  return runs;
+}
+
 /** The display range copied/cut/pasted, with the stable column ids it covers. */
 export type SpreadsheetClipboardRange = Readonly<{
   top: number;

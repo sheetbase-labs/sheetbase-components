@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { GridCell, type GridCellHandlers, type GridCellProps } from "./GridCell";
 
 const handlers = createRef<GridCellHandlers>();
-handlers.current = { pointerDown: () => {}, pointerEnter: () => {}, doubleClick: () => {}, badgeClick: () => {} };
+handlers.current = { pointerDown: () => {}, pointerEnter: () => {}, doubleClick: () => {}, badgeClick: () => {}, contextMenu: () => {} };
 const handlersRef = handlers as React.RefObject<GridCellHandlers>;
 
 const render = (props: Partial<GridCellProps>) => renderToStaticMarkup(<GridCell
