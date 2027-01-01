@@ -3164,19 +3164,24 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         >{appendRowLabel(appendRow)}</div>
       )}
 
+      {datasetHeaderHeight > 0 && <div className="column-group-band" aria-hidden="true" style={{ top: "var(--sheet-scroll-top, 0px)", width: contentWidth, height: datasetHeaderHeight }} />}
+
       {columnGroups?.map((group) => {
         const cols = group.columns.filter((column) => column >= 0 && column < columnCount);
         if (cols.length === 0) return null;
         const start = Math.min(...cols);
         const end = Math.max(...cols);
-        let width = 0;
-        for (let column = start; column <= end; column += 1) width += renderColumnWidths[column] ?? 0;
+        const width = columnOffsets[end + 1] - columnOffsets[start];
+        // A group that starts frozen stays put while its other columns scroll
+        // away under it, so it shrinks to what is left of it on screen.
+        const frozen = start < frozenColumnCount;
+        const frozenWidth = columnOffsets[Math.min(end + 1, frozenColumnCount)] - columnOffsets[start];
         return (
           <div
             key={`group-${group.label}-${columnLeft(start)}`}
             role="presentation"
-            className={`column-group-header${datasetHeaderHeight > 20 ? " two-line" : ""}`}
-            style={{ left: columnLeft(start), top: "var(--sheet-scroll-top, 0px)", width, height: datasetHeaderHeight }}
+            className={`column-group-header${datasetHeaderHeight > 20 ? " two-line" : ""}${frozen ? " frozen-column" : ""}`}
+            style={{ left: columnLeft(start), top: "var(--sheet-scroll-top, 0px)", width: frozen ? `max(${frozenWidth}px, calc(${width}px - var(--sheet-scroll-left, 0px)))` : width, height: datasetHeaderHeight }}
           >
             {datasetHeaderHeight > 20 ? <b>{group.label}</b> : group.label}
             {group.description && <span>{group.description}</span>}
@@ -3195,7 +3200,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         tabIndex={-1}
         aria-label={`${columnLabel(column)} ${field?.label ?? columnLabel(column)}`}
         aria-selected={drawSelection && column >= range.left && column <= range.right}
-        className={`column-header${drawSelection && column >= range.left && column <= range.right ? " selected-header" : ""}${column > 0 && columnWidths[column - 1] === 0 ? " after-hidden-column" : ""}`}
+        className={`column-header${column < frozenColumnCount ? " frozen-column" : ""}${drawSelection && column >= range.left && column <= range.right ? " selected-header" : ""}${column > 0 && columnWidths[column - 1] === 0 ? " after-hidden-column" : ""}`}
         key={`column-${column}`}
         draggable={Boolean(onColumnMove)}
         style={{
