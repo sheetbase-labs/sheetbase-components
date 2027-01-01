@@ -61,6 +61,7 @@ import {
   applyWorksheetMutation,
   cellMutation,
   cellChangesMutation,
+  diffCells,
   columnWidthMutation,
   formatMutation,
   isEmptyMutation,
@@ -70,10 +71,12 @@ import {
   type GridMutation,
 } from "../grid/mutations";
 import { CellStore } from "../grid/cell-store";
-import { buildGridView, rowOffsetTable, viewCellKey, viewDisplayRow, viewSourceRow, type GridView } from "../grid/view";
+import { adoptCreatedRecords, historyEntry, replayCells, type HistoryEntry } from "../grid/history";
+import { buildGridView, holdGridView, rowOffsetTable, viewCellKey, viewDisplayRow, viewQuerySignature, viewSourceRow, type GridView, type HeldGridView } from "../grid/view";
 import { resolveConditionalFormat, type ConditionalFormatRule } from "../grid/conditional-formatting";
 import { booleanCellValue, columnDisplayDefaults, formatCellDisplay } from "./column-display";
 import {
+  buildCellChanges,
   enabledMenuActions,
   planRowStructure,
   resolveBeforeCellsChange,
@@ -82,12 +85,14 @@ import {
   selectCustomEditor,
   type SpreadsheetBeforeCellsChange,
   type SpreadsheetBeforeRowsChange,
+  type SpreadsheetCellsChanged,
   type SpreadsheetClipboard,
   type SpreadsheetClipboardPayload,
   type SpreadsheetCutStatus,
   type SpreadsheetEditorMatch,
   type SpreadsheetMutationSource,
   type SpreadsheetRowsChanged,
+  type SpreadsheetViewChange,
 } from "./host-hooks";
 import { removeAnnotation as removeFromAnnotations, setAnnotation as setAnnotationIn, type CellAnnotation } from "./annotations";
 import { GridCell, type GridCellHandlers } from "./GridCell";
@@ -115,6 +120,7 @@ const PASTE_CHUNK_CELLS = 20_000;
 
 const DEFAULT_ROW_HEADER_WIDTH = 50;
 const defaultQuery: DatasetQuery = {};
+const noCells: ReadonlyMap<string, string> = new Map();
 
 export type SpreadsheetSelection = {
   address: string;
@@ -167,6 +173,7 @@ export type SpreadsheetHandle = {
   selectCellAddress(address: string, options?: { extend?: boolean }): boolean;
   /** Scroll a displayed cell into view without changing the selection or focus. */
   scrollCellIntoView(row: number, column: number): void;
+  /** Merge cells in. Ignored when the host owns them through `data`, like `replaceData`. */
   hydrate(cells: ReadonlyMap<string, SpreadsheetHydrationCell>): void;
   /** Replace all cells (e.g. after a server query change) instead of merging. */
   replaceData(cells: ReadonlyMap<string, SpreadsheetHydrationCell>): void;
@@ -176,6 +183,8 @@ export type SpreadsheetHandle = {
   clearFilter(fieldId: string): void;
   /** The live query, including the current sorts and filters. */
   getQuery(): DatasetQuery;
+  /** Sort and filter again now, for a grid with `viewUpdates="on-query"`. */
+  refreshView(): void;
   /** Per-cell provenance notes / review comments, keyed by stored address. */
   setAnnotation(address: string, note: string, meta?: { author?: string; createdAt?: string }): void;
   removeAnnotation(address: string): void;
@@ -281,7 +290,19 @@ function MultiOptionPicker({ options, current, onCommit, onCancel }: Readonly<{
 export type CalculationAuthority = "client" | "host";
 
 export type SpreadsheetProps = {
-  initialData: ReadonlyMap<string, string>;
+  /** Starting cells for a grid that keeps its own copy. Read at mount. */
+  initialData?: ReadonlyMap<string, string>;
+  /**
+   * The cells, owned by the host: the grid shows exactly this map and applies
+   * nothing itself. Every edit, undo and redo is proposed through
+   * `onCellsChange`; pass a new map back to accept it, or the same one to
+   * refuse. Takes precedence over `initialData`. With
+   * `datasetHeader.recordIdForRow`, undo, the selection and an open editor
+   * follow their record when rows are added, removed or reordered.
+   */
+  data?: ReadonlyMap<string, string>;
+  /** Every cell change, with its source (`"undo"` and `"redo"` included). */
+  onCellsChange?: SpreadsheetCellsChanged;
   initialState?: SpreadsheetState;
   rowCount?: number;
   columnCount?: number;
@@ -349,6 +370,18 @@ export type SpreadsheetProps = {
   /** Notified with the current filter clauses whenever they change (also inside `onQueryChange`). */
   onFiltersChange?(filters: readonly FilterClause[]): void;
   sortMode?: "local" | "server";
+  /**
+   * When a bound grid's local sort and filter are worked out again.
+   * `"live"` (default): after every cell change. `"on-query"`: only when the
+   * query or the set of records changes, so a row being edited stays put;
+   * `refreshView()` on the handle reapplies them.
+   */
+  viewUpdates?: "live" | "on-query";
+  /**
+   * The records a bound grid shows and their order. Fired after mount and
+   * whenever a sort, a filter or the host's own rows change them.
+   */
+  onViewChange?(view: SpreadsheetViewChange): void;
   datasetHeader?: DatasetHeaderConfig;
   onFieldWrite?(write: FieldWrite): void | Promise<void>;
   /**
@@ -579,6 +612,11 @@ function ColumnContextMenu({ x, y, column, field, query, onQueryChange, onAutoFi
 }
 
 
+/** The previous list when the next one has the same entries, so its identity can be depended on. */
+function keepEqualList<List extends readonly unknown[] | undefined>(previous: List, next: List): List {
+  return previous && next && previous.length === next.length && previous.every((entry, index) => entry === next[index]) ? previous : next;
+}
+
 function samePoint(a: GridPoint, b: GridPoint): boolean {
   return a.row === b.row && a.column === b.column;
 }
@@ -588,6 +626,8 @@ type ClipboardEventLike = { preventDefault(): void; clipboardData: DataTransfer 
 
 export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(function Spreadsheet({
   initialData,
+  data: controlledData,
+  onCellsChange,
   initialState,
   rowCount: rowCountProp = 1_000,
   columnCount = 18,
@@ -621,6 +661,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   onSortChange,
   onFiltersChange,
   sortMode = "local",
+  viewUpdates = "live",
+  onViewChange,
   datasetHeader,
   onFieldWrite,
   onFieldWrites,
@@ -665,8 +707,8 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   const themedRowHeight = useThemeRowHeight(viewportRef);
   const defaultRowHeight = defaultRowHeightProp ?? themedRowHeight;
   const dragSelecting = useRef(false);
-  const past = useRef<GridMutation[]>([]);
-  const future = useRef<GridMutation[]>([]);
+  const past = useRef<HistoryEntry[]>([]);
+  const future = useRef<HistoryEntry[]>([]);
   const fillOrigin = useRef<GridSelection | null>(null);
   const fillTargetRef = useRef<GridPoint | null>(null);
   const pasteValuesNext = useRef(false);
@@ -685,14 +727,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       return spec && !context.loading ? renderCellDisplay(spec, context.display, sanitizeSvg) : undefined;
     };
   }, [cellDisplays, renderCellProp, sanitizeSvg]);
-  const [data, setData] = useState<ReadonlyMap<string, string>>(() => CellStore.from(initialState?.data ?? initialData));
-  // A grid with the append row takes typed rows faster than a host can hand
-  // back a larger `rowCount` (its save has not come back yet), so every row that
-  // holds a value is drawn even when the host's count has not caught up.
-  const rowCount = useMemo(
-    () => (readOnly ? rowCountProp : appendRowCount(rowCountProp, data, appendRow)),
-    [appendRow, data, readOnly, rowCountProp],
-  );
+  // `data` hands the cells to the host: the grid draws that map and keeps none
+  // of its own. Otherwise it owns a copy seeded from `initialData`.
+  const controlled = controlledData !== undefined;
+  const initialCells = controlledData ?? initialState?.data ?? initialData ?? noCells;
+  const [ownData, setOwnData] = useState<ReadonlyMap<string, string>>(() => CellStore.from(initialCells));
+  /** The cells last shown, or last written by this grid; current within an event handler. */
+  const dataRef = useRef(ownData);
+  const controlledDataRef = useRef(controlledData);
   const worksheetRef = useRef<Worksheet | null>(null);
   if (!worksheetRef.current) {
     const initialWorksheet = new Worksheet(
@@ -704,10 +746,37 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
       ),
       { formulaMode: calculationAuthority === "host" ? "literal" : "evaluate" },
     );
-    for (const [address, input] of initialState?.data ?? initialData) initialWorksheet.setInput(address, input);
+    for (const [address, input] of initialCells) initialWorksheet.setInput(address, input);
     worksheetRef.current = initialWorksheet;
   }
   worksheetRef.current.setFormulaMode(calculationAuthority === "host" ? "literal" : "evaluate");
+  if (!controlled) {
+    dataRef.current = ownData;
+  } else if (controlledDataRef.current !== controlledData) {
+    // Cells are read while rendering, so formulas have to match the new map
+    // before this render draws them. An equal map keeps the old identity.
+    const changes = diffCells(dataRef.current, controlledData);
+    if (changes.length > 0) {
+      applyWorksheetMutation(worksheetRef.current, cellChangesMutation("Host data", changes));
+      dataRef.current = CellStore.from(controlledData);
+    }
+  }
+  controlledDataRef.current = controlledData;
+  const data = dataRef.current;
+  const updateOwnData = useCallback((update: (current: ReadonlyMap<string, string>) => ReadonlyMap<string, string>) => {
+    dataRef.current = update(dataRef.current);
+    setOwnData(update);
+  }, []);
+  // Read through a ref because a long paste spans several renders.
+  const onCellsChangeRef = useRef(onCellsChange);
+  onCellsChangeRef.current = onCellsChange;
+  // A grid with the append row takes typed rows faster than a host can hand
+  // back a larger `rowCount` (its save has not come back yet), so every row that
+  // holds a value is drawn even when the host's count has not caught up.
+  const rowCount = useMemo(
+    () => (readOnly ? rowCountProp : appendRowCount(rowCountProp, data, appendRow)),
+    [appendRow, data, readOnly, rowCountProp],
+  );
   const [formats, setFormats] = useState(() => {
     if (initialState) return initialState.formats.clone();
     const store = new RangeStore<CellFormat>();
@@ -899,20 +968,42 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     const raw = data.get(cellKey({ row, column })) ?? "";
     return raw.startsWith("=") ? displayValue(worksheet, { row, column }) : raw;
   }, [data, worksheet]);
-  const view = useMemo<GridView | undefined>(
-    () => (bound && sortMode === "local"
-      ? buildGridView({
-        rowCount,
-        query,
-        columnFor: (fieldId) => columnByFieldId.get(fieldId),
-        valueAt: cellValueAt,
-        // Rows without a record are placeholders, so an active view shows the
-        // records that exist rather than thousands of empty rows.
-        hasRow: (row) => datasetHeader?.recordIdForRow?.(row) !== undefined,
-      })
-      : undefined),
-    [bound, sortMode, rowCount, query, columnByFieldId, cellValueAt, datasetHeader],
-  );
+  const holdView = viewUpdates === "on-query";
+  const reportsView = onViewChange !== undefined;
+  /** Record id per stored row, listed only for the features that follow records. */
+  const recordIdsRef = useRef<readonly (string | undefined)[] | undefined>(undefined);
+  const recordIds = useMemo(() => {
+    const next = datasetHeader?.recordIdForRow && (controlled || holdView || reportsView)
+      ? Array.from({ length: rowCount }, (_, row) => datasetHeader.recordIdForRow?.(row))
+      : undefined;
+    recordIdsRef.current = keepEqualList(recordIdsRef.current, next);
+    return recordIdsRef.current;
+  }, [controlled, datasetHeader, holdView, reportsView, rowCount]);
+  const [viewRefresh, setViewRefresh] = useState(0);
+  const heldViewRef = useRef<HeldGridView | undefined>(undefined);
+  const builtViewRef = useRef<GridView | undefined>(undefined);
+  const view = useMemo<GridView | undefined>(() => {
+    if (!bound || sortMode !== "local") return undefined;
+    const columnFor = (fieldId: string) => columnByFieldId.get(fieldId);
+    const build = () => buildGridView({
+      rowCount,
+      query,
+      columnFor,
+      valueAt: cellValueAt,
+      // Rows without a record are placeholders, so an active view shows the
+      // records that exist rather than thousands of empty rows.
+      hasRow: (row) => datasetHeader?.recordIdForRow?.(row) !== undefined,
+    });
+    if (!holdView || !recordIds) {
+      // A host may pass a new header object on every render. An equal view keeps
+      // its identity, or reporting the selection to such a host would never end.
+      const next = build();
+      if (!next || keepEqualList(builtViewRef.current?.rows, next.rows) === next.rows) builtViewRef.current = next;
+      return builtViewRef.current;
+    }
+    heldViewRef.current = holdGridView(heldViewRef.current, `${viewRefresh}:${viewQuerySignature(query, columnFor)}`, recordIds, build);
+    return heldViewRef.current.view;
+  }, [bound, sortMode, rowCount, query, columnByFieldId, cellValueAt, datasetHeader, holdView, recordIds, viewRefresh]);
   /** Number of rows the grid displays (fewer than `rowCount` when filtered). */
   const viewRowCount = view ? view.rows.length : rowCount;
   /** Source row a displayed row shows; -1 when the view hides it. */
@@ -931,25 +1022,75 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   // would otherwise point at a different record after the order settles. Remap
   // it by record (source row) so the selected records survive a sort or filter;
   // a record the filter now hides keeps its display position.
-  const previousViewRef = useRef<GridView | undefined | null>(null);
-  useEffect(() => {
+  //
+  // When the host owns the cells it may also add, remove or reorder rows at any
+  // time, so there the selection and an open editor follow their record too: an
+  // editor left behind would save its value into whichever record took the row.
+  const previousViewRef = useRef<{ view: GridView | undefined; recordIds: readonly (string | undefined)[] | undefined; rowCount: number } | null>(null);
+  useIsomorphicLayoutEffect(() => {
     const previous = previousViewRef.current;
-    previousViewRef.current = view;
-    if (previous === null || previous === view) return;
-    const lastRow = Math.max(0, viewRowCount - 1);
-    const remap = (row: number) => {
-      const source = previous ? previous.rows[row] ?? -1 : row;
-      if (source < 0) return row;
-      return view ? view.indexOf.get(source) ?? row : source;
+    const followed = controlled ? recordIds : undefined;
+    previousViewRef.current = { view, recordIds: followed, rowCount: viewRowCount };
+    if (previous === null || (previous.view === view && previous.recordIds === followed)) return;
+    // The append row is a place to be as well, one past the last record.
+    const lastRow = followed && !readOnly && appendRowEnabled(appendRow) ? viewRowCount : Math.max(0, viewRowCount - 1);
+    /** Where the record shown at `row` is now; undefined when it isn't shown any more. */
+    const locate = (row: number): number | undefined => {
+      const source = viewSourceRow(previous.view, row);
+      const recordId = previous.recordIds?.[source];
+      // No record to follow (a blank row), so the position is what stays.
+      if (source < 0 || (followed && recordId === undefined)) return row;
+      const next = !followed || followed[source] === recordId ? source : followed.indexOf(recordId);
+      const display = next < 0 ? -1 : viewDisplayRow(view, next);
+      return display < 0 ? undefined : display;
     };
     setSelection((current) => {
-      const anchor = { row: Math.min(remap(current.anchor.row), lastRow), column: current.anchor.column };
-      const focus = { row: Math.min(remap(current.focus.row), lastRow), column: current.focus.column };
+      const spansRows = followed !== undefined
+        && Math.min(current.anchor.row, current.focus.row) === 0
+        && Math.max(current.anchor.row, current.focus.row) === previous.rowCount - 1
+        && current.anchor.row !== current.focus.row;
+      const remap = (row: number) => spansRows
+        ? (row === 0 ? 0 : Math.max(0, viewRowCount - 1))
+        : Math.min(locate(row) ?? row, lastRow);
+      const anchor = { row: remap(current.anchor.row), column: current.anchor.column };
+      const focus = { row: remap(current.focus.row), column: current.focus.column };
       return anchor.row === current.anchor.row && focus.row === current.focus.row
         ? current
         : { anchor, focus };
     });
-  }, [view, viewRowCount]);
+    if (!followed || !editing) return;
+    const row = locate(editing.row);
+    if (row === undefined) {
+      // Its record is gone, so there is nowhere to save the draft.
+      editEnded.current = true;
+      setEditing(null);
+      setFormulaReference(null);
+    } else if (row !== editing.row) setEditing({ row, column: editing.column });
+  }, [appendRow, controlled, editing, readOnly, recordIds, view, viewRowCount]);
+
+  const shownRows = useMemo<SpreadsheetViewChange | undefined>(() => {
+    if (!reportsView || !recordIds) return undefined;
+    const rowIds: string[] = [];
+    const rows: number[] = [];
+    for (let row = 0; row < viewRowCount; row += 1) {
+      const source = viewSourceRow(view, row);
+      const recordId = recordIds[source];
+      if (recordId === undefined) continue;
+      rowIds.push(recordId);
+      rows.push(source);
+    }
+    return { rowIds, rows };
+  }, [recordIds, reportsView, view, viewRowCount]);
+  const reportedRowsRef = useRef<SpreadsheetViewChange | undefined>(undefined);
+  useEffect(() => {
+    if (!shownRows) return;
+    const reported = reportedRowsRef.current;
+    if (reported
+      && keepEqualList(reported.rowIds, shownRows.rowIds) === reported.rowIds
+      && keepEqualList(reported.rows, shownRows.rows) === reported.rows) return;
+    reportedRowsRef.current = shownRows;
+    onViewChange?.(shownRows);
+  }, [onViewChange, shownRows]);
 
   const rowVirtualizer = useVirtualizer({
     count: viewRowCount,
@@ -1167,12 +1308,18 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
 
   const pushHistory = useCallback((mutation: GridMutation) => {
     if (isEmptyMutation(mutation)) return false;
-    past.current.push(mutation);
+    past.current.push(historyEntry(mutation, datasetHeader));
     if (past.current.length > 100) past.current.shift();
     future.current = [];
     emitMutationAudit(onMutation, mutation);
     return true;
-  }, [onMutation]);
+  }, [datasetHeader, onMutation]);
+  useEffect(() => { adoptCreatedRecords(past.current, datasetHeader, data); }, [data, datasetHeader]);
+
+  const reportCells = useCallback((mutation: GridMutation, source: SpreadsheetMutationSource) => {
+    if (!onCellsChangeRef.current || mutation.cells.length === 0) return;
+    onCellsChangeRef.current(buildCellChanges({ ...mutation, intended: undefined }, datasetHeader), source);
+  }, [datasetHeader]);
 
   const [heldWrites, setHeldWrites] = useState<ReadonlyMap<string, HeldFieldWrite>>(() => new Map());
   const heldWritesRef = useRef(heldWrites);
@@ -1277,11 +1424,14 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     if (!resolved) return { status: "rejected" };
     if (!pushHistory(resolved)) return { status: "empty" };
     const writes = options?.emitFieldWrites === false ? [] : fieldWritesForMutation(resolved, datasetHeader);
-    applyWorksheetMutation(worksheet, resolved);
-    setData((current) => applyCellMutation(current, resolved));
+    if (!controlled) {
+      applyWorksheetMutation(worksheet, resolved);
+      updateOwnData((current) => applyCellMutation(current, resolved));
+    }
     emitFieldWrites(writes);
+    reportCells(resolved, options?.source ?? "edit");
     return { status: "applied", mutation: resolved };
-  }, [beforeCellsChange, datasetHeader, emitFieldWrites, pushHistory, worksheet]);
+  }, [beforeCellsChange, controlled, datasetHeader, emitFieldWrites, pushHistory, reportCells, updateOwnData, worksheet]);
 
   const commit = useCallback((next: ReadonlyMap<string, string>, label = "Edit cells", affectedAddresses?: Iterable<string>, options?: SpreadsheetCommitOptions) => {
     const mutation = cellMutation(label, data, next, affectedAddresses);
@@ -1323,27 +1473,41 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     return field?.writable !== false;
   }, [fieldByColumn, readOnly, readOnlyRows, sourceRowOf]);
 
-  const undo = useCallback(() => {
-    const previous = past.current.pop();
-    if (!previous) return;
-    future.current.push(previous);
-    applyWorksheetMutation(worksheet, previous, "backward");
-    setData((current) => applyCellMutation(current, previous, "backward"));
-    setFormats((current) => mutationFormat(current, previous, "backward"));
-    setColumnWidths((current) => applyColumnWidthMutation(current, previous, "backward"));
-    emitMutationAudit(onMutation, previous, undefined, "backward");
-  }, [onMutation, worksheet]);
-
-  const redo = useCallback(() => {
-    const next = future.current.pop();
-    if (!next) return;
-    past.current.push(next);
-    applyWorksheetMutation(worksheet, next);
-    setData((current) => applyCellMutation(current, next));
-    setFormats((current) => mutationFormat(current, next));
-    setColumnWidths((current) => applyColumnWidthMutation(current, next));
-    emitMutationAudit(onMutation, next);
-  }, [onMutation, worksheet]);
+  const replay = useCallback((direction: "undo" | "redo") => {
+    const from = direction === "undo" ? past : future;
+    const to = direction === "undo" ? future : past;
+    for (let entry = from.current.pop(); entry; entry = from.current.pop()) {
+      const { formats: formatChange, columnWidths: widthChanges, label } = entry.mutation;
+      const cells = replayCells(entry, direction, { data: dataRef.current, header: datasetHeader, rowCount });
+      // Nothing left to change: the host refused the edit, put the value back
+      // itself or removed the record. Go on to the entry before it.
+      if (cells.length === 0 && !formatChange && widthChanges.length === 0) continue;
+      const proposed: GridMutation = { label, cells, columnWidths: [] };
+      const resolved = controlled ? resolveBeforeCellsChange(beforeCellsChange, proposed, direction, datasetHeader) : proposed;
+      if (!resolved) {
+        from.current.push(entry);
+        return;
+      }
+      to.current.push(entry);
+      if (!controlled) {
+        applyWorksheetMutation(worksheet, resolved);
+        updateOwnData((current) => applyCellMutation(current, resolved));
+      }
+      const { mutation } = entry;
+      const way = direction === "undo" ? "backward" : "forward";
+      setFormats((current) => mutationFormat(current, mutation, way));
+      setColumnWidths((current) => applyColumnWidthMutation(current, mutation, way));
+      // The audit trail describes an undo as the original change, run backward.
+      const audited = direction === "undo"
+        ? resolved.cells.map((cell) => ({ address: cell.address, before: cell.after, after: cell.before }))
+        : resolved.cells;
+      emitMutationAudit(onMutation, { ...mutation, cells: audited }, undefined, direction === "undo" ? "backward" : undefined);
+      reportCells(resolved, direction);
+      return;
+    }
+  }, [beforeCellsChange, controlled, datasetHeader, onMutation, reportCells, rowCount, updateOwnData, worksheet]);
+  const undo = useCallback(() => replay("undo"), [replay]);
+  const redo = useCallback(() => replay("redo"), [replay]);
 
   const writeActiveCell = useCallback((value: string) => {
     if (readOnly || !canEdit(selection.focus)) return;
@@ -1386,20 +1550,22 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
   }, [formats, pushHistory, range.bottom, range.left, range.right, range.top, readOnly, selection.focus, sourceRowOf, view]);
 
   const hydrate = useCallback((cells: ReadonlyMap<string, SpreadsheetHydrationCell>) => {
+    if (controlled) return;
     const changes = [...cells].map(([address, cell]) => ({ address, after: cell.display }));
     for (const [address, cell] of cells) worksheet.set(address, cell.binding);
-    setData((current) => applyCellMutation(current, cellChangesMutation("Hydrate page", changes)));
-  }, [worksheet]);
+    updateOwnData((current) => applyCellMutation(current, cellChangesMutation("Hydrate page", changes)));
+  }, [controlled, updateOwnData, worksheet]);
 
   /** Swap the whole dataset for a new query result, dropping rows no longer present. */
   const replaceData = useCallback((cells: ReadonlyMap<string, SpreadsheetHydrationCell>) => {
+    if (controlled) return;
     const next = new Map<string, string>();
     for (const [address, cell] of cells) {
       worksheet.set(address, cell.binding);
       if (cell.display) next.set(address, cell.display);
     }
-    setData(next);
-  }, [worksheet]);
+    updateOwnData(() => next);
+  }, [controlled, updateOwnData, worksheet]);
 
   const setFilter = useCallback((filter: FilterClause) => {
     applyQuery({ ...query, filters: [...(query.filters ?? []).filter((item) => item.fieldId !== filter.fieldId), filter] });
@@ -1897,6 +2063,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     setFilter,
     clearFilter,
     getQuery: () => query,
+    refreshView: () => setViewRefresh((current) => current + 1),
     setAnnotation: annotate,
     removeAnnotation: removeAnnotationAt,
     heldFieldWrites: () => [...heldWritesRef.current.values()].map((entry) => entry.write),
@@ -2734,10 +2901,11 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             if (!fieldId) return;
             const current = query.sort?.find((sort) => sort.fieldId === fieldId)?.direction;
             const next = current === undefined ? "asc" : current === "asc" ? "desc" : undefined;
-            if (sortMode === "local" && !bound) {
+            if (sortMode === "local" && !bound && !controlled) {
               // Reordering rows moves values between addresses; the mutation
               // must not emit field writes against the wrong records. Bound
-              // grids sort server-side via the query change below.
+              // grids sort through their view, and a host that owns the cells
+              // orders them itself; both follow from the query change below.
               if (next) {
                 if (!sortBaselineRef.current) sortBaselineRef.current = data;
                 commit(sortGridRows(sortBaselineRef.current, column, next), `Sort ${fieldId} ${next === "asc" ? "ascending" : "descending"}`, undefined, { emitFieldWrites: false, source: "sort" });

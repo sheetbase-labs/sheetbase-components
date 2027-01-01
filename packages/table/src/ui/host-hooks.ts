@@ -24,7 +24,9 @@ import type { GridPoint } from "../grid/model";
 /**
  * Which grid operation proposed a change. Mirrors the sources a bound host
  * cares about: direct edits, pastes, fills, clears, range moves, find/replace,
- * structural edits, local sorts and conflict reverts.
+ * structural edits, local sorts and conflict reverts. `undo` and `redo` reach
+ * `onCellsChange`, and `beforeCellsChange` too when the host owns the cells
+ * (`data`).
  */
 export type SpreadsheetMutationSource =
   | "edit"
@@ -35,7 +37,9 @@ export type SpreadsheetMutationSource =
   | "replace"
   | "structure"
   | "sort"
-  | "revert";
+  | "revert"
+  | "undo"
+  | "redo";
 
 /**
  * A proposed cell change handed to `beforeCellsChange`. `next` is the value the
@@ -74,6 +78,24 @@ export type SpreadsheetBeforeCellsChange = (
   source: SpreadsheetMutationSource,
   // biome-ignore lint/suspicious/noConfusingVoidType: hosts accept a change by returning nothing
 ) => boolean | void;
+
+/**
+ * Receives every cell change the grid makes, undo and redo included. With
+ * `data` set nothing is applied until the host passes the new cells back; with
+ * `initialData` the grid has already applied it.
+ */
+export type SpreadsheetCellsChanged = (
+  changes: readonly Readonly<Omit<SpreadsheetCellChange, "editable">>[],
+  source: SpreadsheetMutationSource,
+) => void;
+
+/** The rows a bound grid shows, top to bottom. */
+export type SpreadsheetViewChange = Readonly<{
+  /** Record ids in displayed order, without the ones a local filter hides. */
+  rowIds: readonly string[];
+  /** The stored row behind each of `rowIds`. */
+  rows: readonly number[];
+}>;
 
 /** The header shape the pre-commit gate needs to resolve bound identity. */
 export type BeforeCellsChangeHeader = Readonly<{
