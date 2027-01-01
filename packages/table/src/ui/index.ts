@@ -20,6 +20,7 @@ export * from "./append-row";
 export * from "./keyboard";
 export * from "./grid-focus";
 export * from "./column-layout";
+export type { SpreadsheetColumn, SpreadsheetColumnWidthChange } from "./column-sizing";
 export * from "./formula-engine";
 export * from "../grid/conditional-formatting";
 export * from "../grid/view";

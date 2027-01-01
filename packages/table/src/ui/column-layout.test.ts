@@ -57,3 +57,11 @@ describe("stretchColumnWidths", () => {
     expect(stretchColumnWidths([0, 0], 200, "last")).toEqual([0, 0]);
   });
 });
+
+describe("stretchColumnWidths with maximum widths", () => {
+  it("passes what a full column cannot take to the others", () => {
+    expect(stretchColumnWidths([100, 100, 100], 600, "all", [120, undefined, undefined])).toEqual([120, 240, 240]);
+    expect(stretchColumnWidths([100, 100, 100], 400, "last", [undefined, undefined, 150])).toEqual([100, 150, 150]);
+    expect(stretchColumnWidths([100], 400, "all", [150])).toEqual([150]);
+  });
+});
