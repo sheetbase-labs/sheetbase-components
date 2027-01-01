@@ -25,22 +25,22 @@ Each package installs from its [release](https://github.com/sheetbase-labs/sheet
 
 ```sh
 npm install \
-  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz \
-  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-table-0.13.1.tgz
+  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz \
+  https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz
 ```
 
 pnpm and Bun take the same links (`pnpm add`, `bun add`). Packages use one another, so list every link a package needs in one command:
 
 | To use | Install |
 | --- | --- |
-| Shared | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz) |
-| Table | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-table-0.13.1.tgz) |
-| Advanced search | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-table-0.13.1.tgz), [advanced-search](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-advanced-search-0.13.1.tgz) |
-| Explorer | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-table-0.13.1.tgz), [explorer](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-explorer-0.13.1.tgz) |
-| Schema editor | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz), [schemaeditor](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-schemaeditor-0.13.1.tgz) |
-| Rules engine | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz), [rulesengine](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-rulesengine-0.13.1.tgz) |
-| Studio | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-shared-0.13.1.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-table-0.13.1.tgz), [advanced-search](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-advanced-search-0.13.1.tgz), [explorer](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-explorer-0.13.1.tgz), [studio](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-studio-0.13.1.tgz) |
-| Multiplex | [multiplex](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.1/sheetbase-labs-sheetbase-multiplex-0.13.1.tgz) |
+| Shared | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz) |
+| Table | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz) |
+| Advanced search | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz), [advanced-search](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-advanced-search-0.13.2.tgz) |
+| Explorer | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz), [explorer](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-explorer-0.13.2.tgz) |
+| Schema editor | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [schemaeditor](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-schemaeditor-0.13.2.tgz) |
+| Rules engine | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [rulesengine](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-rulesengine-0.13.2.tgz) |
+| Studio | [shared](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-shared-0.13.2.tgz), [table](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-table-0.13.2.tgz), [advanced-search](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-advanced-search-0.13.2.tgz), [explorer](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-explorer-0.13.2.tgz), [studio](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-studio-0.13.2.tgz) |
+| Multiplex | [multiplex](https://github.com/sheetbase-labs/sheetbase-components/releases/download/v0.13.2/sheetbase-labs-sheetbase-multiplex-0.13.2.tgz) |
 
 To update, install the links of a newer release, all from the same one.
 
