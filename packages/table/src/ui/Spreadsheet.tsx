@@ -53,6 +53,7 @@ import {
   type GridPoint,
   type GridSelection,
   type SelectionAggregates,
+  type FillValue,
   type FormulaReferenceSelection,
 } from "../grid/model";
 import {
@@ -255,6 +256,14 @@ export type DatasetFieldHeader = Readonly<{
    * stored value, so bound writes keep the real value (id/key).
    */
   displayText?: (storedValue: string) => string | undefined;
+  /**
+   * The next value when the fill handle is dragged (or double-clicked) down or
+   * up this column, e.g. C1 after B1. Return `undefined` where the series ends:
+   * the cells past it are left as they are. Return `context.defaultValue` for
+   * the grid's own series or copy. Formulas are always shifted, never passed
+   * here, and Ctrl/Cmd+D still copies.
+   */
+  fillValue?: FillValue;
 }>;
 export type DatasetHeaderConfig = Readonly<{
   datasetId?: string;
@@ -1502,6 +1511,12 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     }
   }, [columnSizing.ids, columnWidths, onColumnWidthsChange, setColumnWidths]);
 
+  /** The host's own series for a column, for the fill handle. */
+  const fillSeries = useCallback((column: number) => {
+    const field = fieldByColumn.get(column);
+    return field?.fillValue ? { fieldId: field.id, fillValue: field.fillValue } : undefined;
+  }, [fieldByColumn]);
+
   const replay = useCallback((direction: "undo" | "redo") => {
     const from = direction === "undo" ? past : future;
     const to = direction === "undo" ? future : past;
@@ -1704,7 +1719,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
         }
       }
       if (!readOnly && fillOrigin.current && fillTargetRef.current) {
-        const filled = fillSelection(data, fillOrigin.current, fillTargetRef.current, viewRowCount, columnCount, canEdit, keyFor);
+        const filled = fillSelection(data, fillOrigin.current, fillTargetRef.current, viewRowCount, columnCount, canEdit, keyFor, fillSeries);
         const outcome = commit(filled.data, "Autofill", selectionAddresses(filled.selection, keyFor), { source: "fill", intended: filled.intended });
         if (outcome.status !== "rejected") setSelection(filled.selection);
       }
@@ -1714,7 +1729,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
     };
     window.addEventListener("pointerup", finishDrag);
     return () => window.removeEventListener("pointerup", finishDrag);
-  }, [canEdit, columnCount, commit, data, keyFor, readOnly, viewRowCount]);
+  }, [canEdit, columnCount, commit, data, fillSeries, keyFor, readOnly, viewRowCount]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the rendered widths are a deliberate re-measure trigger, not a capture
   useEffect(() => {
@@ -3195,7 +3210,7 @@ export const Spreadsheet = forwardRef<SpreadsheetHandle, SpreadsheetProps>(funct
             };
             const targetRow = Math.max(extent(range.left - 1), extent(range.right + 1));
             if (targetRow <= range.bottom) return;
-            const filled = fillSelection(data, selection, { row: targetRow, column: range.right }, viewRowCount, columnCount, canEdit, keyFor);
+            const filled = fillSelection(data, selection, { row: targetRow, column: range.right }, viewRowCount, columnCount, canEdit, keyFor, fillSeries);
             const outcome = commit(filled.data, "Autofill", selectionAddresses(filled.selection, keyFor), { source: "fill", intended: filled.intended });
             if (outcome.status !== "rejected") setSelection(filled.selection);
           }}

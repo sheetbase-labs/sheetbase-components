@@ -423,6 +423,48 @@ export function shiftFormulaReferences(formula: string, rowDelta: number, column
   });
 }
 
+export type FillValueContext = Readonly<{
+  /** The value before this one: the last selected cell, then each value filled. */
+  previous: string;
+  /** Cells past the selection: 1, 2, 3… going down, -1, -2, -3… going up. */
+  step: number;
+  fieldId: string;
+  /** The selected values in this column, top to bottom. */
+  source: readonly string[];
+  /** What the grid would fill here itself. */
+  defaultValue: string;
+}>;
+
+/** A column's own series. `undefined` ends it: that cell and those past it are left as they are. */
+export type FillValue = (context: FillValueContext) => string | undefined;
+
+/** Walk a host series away from the selection, one direction at a time. */
+function hostSeries(
+  series: Readonly<{ fieldId: string; fillValue: FillValue }>,
+  source: readonly string[],
+  above: number,
+  below: number,
+  defaultValue: (offset: number) => string,
+): Map<number, string> {
+  const values = new Map<number, string>();
+  for (const [count, direction] of [[below, 1], [above, -1]] as const) {
+    let previous = (direction === 1 ? source.at(-1) : source[0]) ?? "";
+    for (let step = 1; step <= count; step++) {
+      const offset = direction === 1 ? source.length - 1 + step : -step;
+      const value = series.fillValue({ previous, step: step * direction, fieldId: series.fieldId, source, defaultValue: defaultValue(offset) });
+      if (value === undefined) break;
+      values.set(offset, value);
+      previous = value;
+    }
+  }
+  return values;
+}
+
+/**
+ * Fill from a selection out to `target`. `seriesFor` supplies a column's own
+ * series for the rows above and below the selection; columns without one (and
+ * columns holding formulas) continue numbers and dates, or repeat.
+ */
 export function fillSelection(
   data: GridSnapshot,
   sourceSelection: GridSelection,
@@ -431,6 +473,7 @@ export function fillSelection(
   columnCount: number,
   canEdit: (point: GridPoint) => boolean = () => true,
   keyFor: CellKeyResolver = cellKey,
+  seriesFor?: (column: number) => Readonly<{ fieldId: string; fillValue: FillValue }> | undefined,
 ): { data: Map<string, string>; selection: GridSelection; intended: CellChange[] } {
   const source = normaliseSelection(sourceSelection);
   const destination = {
@@ -444,10 +487,21 @@ export function fillSelection(
   const series = sourceWidth === 1 && sourceHeight >= 2
     ? inferSeries(data.get(keyFor({ row: source.top, column: source.left })) ?? "", data.get(keyFor({ row: source.top + 1, column: source.left })) ?? "")
     : undefined;
+  const hostValues = new Map<number, Map<number, string>>();
+  for (let column = source.left; seriesFor && column <= source.right; column++) {
+    const own = seriesFor(column);
+    if (!own) continue;
+    const values = Array.from({ length: sourceHeight }, (_, offset) => data.get(keyFor({ row: source.top + offset, column })) ?? "");
+    if (values.some((value) => value.startsWith("="))) continue;
+    hostValues.set(column, hostSeries(own, values, source.top - destination.top, destination.bottom - source.bottom, (offset) =>
+      (offset > 0 ? series?.(offset) : undefined) ?? values[((offset % sourceHeight) + sourceHeight) % sourceHeight]));
+  }
   const next = new Map(data);
   const intended: CellChange[] = [];
   for (let row = destination.top; row <= destination.bottom; row++) {
     for (let column = destination.left; column <= destination.right; column++) {
+      const own = row < source.top || row > source.bottom ? hostValues.get(column) : undefined;
+      if (own && !own.has(row - source.top)) continue;
       if (row >= source.top && row <= source.bottom && column >= source.left && column <= source.right) continue;
       const sourceRow = source.top + ((row - source.top) % sourceHeight + sourceHeight) % sourceHeight;
       const sourceColumn = source.left + ((column - source.left) % sourceWidth + sourceWidth) % sourceWidth;
@@ -455,7 +509,7 @@ export function fillSelection(
       const seriesValue = series && column === source.left && row > source.bottom
         ? series(row - source.top)
         : undefined;
-      const adjusted = seriesValue ?? (value.startsWith("=")
+      const adjusted = own?.get(row - source.top) ?? seriesValue ?? (value.startsWith("=")
         ? shiftFormulaReferences(value, row - sourceRow, column - sourceColumn)
         : value);
       const after = adjusted === "" ? undefined : adjusted;
