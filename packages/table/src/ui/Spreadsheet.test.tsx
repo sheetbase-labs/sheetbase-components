@@ -40,6 +40,7 @@ describe("Spreadsheet layout props", () => {
   it("honours a fixed height and the fill sentinel", () => {
     expect(render({ height: 320 })).toContain("height:320px");
     expect(render({ height: "fill" })).toContain("height:100%");
+    expect(render({ height: "auto" })).toContain("auto-height");
   });
 
   it("drops the corner with the row header column when rowHeaders is false", () => {
