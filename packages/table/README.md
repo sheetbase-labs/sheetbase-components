@@ -120,6 +120,7 @@ Vite listens on all WSL interfaces. If Windows does not forward `localhost`, run
 | Cancel edit | Escape |
 | Copy / cut / paste | Standard platform shortcuts |
 | Clear range | Delete or Backspace |
+| Tick a checkbox | Click it, or Space; Shift+click for every row from the last one |
 | Undo / redo | Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z or Cmd/Ctrl+Y |
 | Select row / column | Click its header |
 | Resize column | Drag the right edge of its header |
