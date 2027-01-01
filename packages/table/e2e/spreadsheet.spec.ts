@@ -69,15 +69,14 @@ test("selects semantic ranges while editing from the formula bar", async ({ page
 
 test("uses dedicated controlled and relationship editors", async ({ page }) => {
   await page.goto("/default", { waitUntil: "domcontentloaded" });
-  const cells = page.getByRole("gridcell");
-  await cells.nth(6).dblclick();
+  await cellAt(page, 0, 6).dblclick();
   await page.getByRole("option", { name: "Flagged" }).click();
-  await expect(cells.nth(6)).toContainText("Flagged");
+  await expect(cellAt(page, 0, 6)).toContainText("Flagged");
 
-  await cells.nth(7).dblclick();
+  await cellAt(page, 0, 7).dblclick();
   await page.locator(".cell-editor").fill("david");
   await page.getByRole("option", { name: "David Okafor" }).click();
-  await expect(cells.nth(7)).toContainText("David Okafor");
+  await expect(cellAt(page, 0, 7)).toContainText("David Okafor");
 });
 
 test("renders plain status text and context-menu actions", async ({ page }) => {
@@ -236,7 +235,8 @@ test("drags a selection border to move the cell", async ({ page }) => {
 });
 
 test("overflows text into empty neighbouring cells", async ({ page }) => {
-  await page.goto("/default", { waitUntil: "domcontentloaded" });
+  // Read-only, as a cell whose options can be picked keeps its text clear of the arrow.
+  await page.goto("/readonly", { waitUntil: "domcontentloaded" });
   // Column G is the last populated column; H is empty, so G cells spill right.
   const cell = cellAt(page, 0, 6); // G1
   await expect(cell).toHaveClass(/spills/);

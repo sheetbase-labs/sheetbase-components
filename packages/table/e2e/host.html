@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>A page that embeds the table</title>
+    <style>
+      /* A host with its own looks, which the table must leave alone. */
+      body { margin: 24px; font-family: Georgia, serif; }
+      .toolbar { padding: 3px; }
+      dialog { transform: translateX(10px); overflow: hidden; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./host-fixture.tsx"></script>
+  </body>
+</html>
