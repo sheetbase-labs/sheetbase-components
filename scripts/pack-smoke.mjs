@@ -2,7 +2,7 @@
 /**
  * Pack smoke: pack every publishable package as the GitHub release carries it,
  * install the tarballs from links into a scratch consumer that has no token,
- * and typecheck an entry file that imports each one.
+ * typecheck an entry file that imports each one, and build it with Vite and Next.
  * This is the test that catches manifest bugs (missing dist-types, wrong
  * exports, un-rewritten workspace: deps, missing peers) before publish.
  *
@@ -11,7 +11,8 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { packForRelease } from "./lib/pack.mjs";
 
@@ -24,10 +25,9 @@ const run = (cmd, args, cwd = root) => {
 
 if (!skipBuild) run("bun", ["run", "build:lib"]);
 
-const scratch = join(root, "node_modules", ".pack-smoke");
+// Outside the repo: Next will not build an app that sits in node_modules.
+const scratch = mkdtempSync(join(tmpdir(), "sheetbase-pack-smoke-"));
 const tarballs = join(scratch, "tarballs");
-rmSync(scratch, { recursive: true, force: true });
-mkdirSync(scratch, { recursive: true });
 const packed = packForRelease(tarballs);
 
 // Serve them as the release does. A process of its own, because the installs
@@ -39,7 +39,10 @@ const server = spawn(process.execPath, ["-e", `
     createReadStream(join(process.argv[1], basename(req.url))).on("error", () => res.writeHead(404).end()).pipe(res));
   server.listen(0, "127.0.0.1", () => console.log(server.address().port));
 `, tarballs], { stdio: ["ignore", "pipe", "inherit"] });
-process.on("exit", () => server.kill());
+process.on("exit", () => {
+  server.kill();
+  rmSync(scratch, { recursive: true, force: true });
+});
 const [port] = await once(server.stdout, "data");
 const link = (file) => `http://127.0.0.1:${String(port).trim()}/${file}`;
 
@@ -58,7 +61,7 @@ writeFileSync(join(scratch, "package.json"), JSON.stringify({
   name: "pack-smoke-consumer",
   private: true,
   dependencies: deps,
-  devDependencies: { typescript: "^5.7.2", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0" },
+  devDependencies: { typescript: "^5.7.2", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", vite: "^6.0.5" },
 }, null, 2));
 writeFileSync(join(scratch, "tsconfig.json"), JSON.stringify({
   compilerOptions: {
@@ -97,10 +100,45 @@ export const studio = <SheetbaseStudio sources={new MemorySource({ tables: [{ id
 export const element = <AdvancedSearch />;
 `);
 
+// An app on each bundler. A worker that a library points at the wrong place
+// typechecks, and only fails here.
+writeFileSync(join(scratch, "index.html"), '<div id="root"></div><script type="module" src="/main.tsx"></script>');
+writeFileSync(join(scratch, "main.tsx"), `
+import { createRoot } from "react-dom/client";
+import "@sheetbase-labs/sheetbase-table/styles.css";
+import { smoke, studio } from "./smoke";
+
+Object.assign(window, { smoke });
+createRoot(document.getElementById("root")!).render(studio);
+`);
+mkdirSync(join(scratch, "app"));
+writeFileSync(join(scratch, "app", "layout.tsx"), `
+import "@sheetbase-labs/sheetbase-table/styles.css";
+import type { ReactNode } from "react";
+
+export default function Layout({ children }: { children: ReactNode }) {
+  return <html lang="en"><body>{children}</body></html>;
+}
+`);
+writeFileSync(join(scratch, "app", "page.tsx"), `"use client";
+import { App as Explorer } from "@sheetbase-labs/sheetbase-explorer";
+import { Spreadsheet } from "@sheetbase-labs/sheetbase-table";
+
+const data = new Map([["A1", "=6*7"]]);
+
+export default function Page() {
+  return <><Spreadsheet initialData={data} /><Explorer /></>;
+}
+`);
+// tsc has checked the packages' types already; this is about the bundle.
+writeFileSync(join(scratch, "next.config.mjs"), "export default { typescript: { ignoreBuildErrors: true } };");
+
 run("bun", ["install"], scratch);
 run("bun", ["x", "tsc", "-p", "tsconfig.json"], scratch);
+run("node", ["node_modules/vite/bin/vite.js", "build"], scratch);
+run("node", ["node_modules/next/dist/bin/next", "build"], scratch);
 // Multiplex ships its files as tsc wrote them, so Node must find each import.
 run("node", ["--input-type=module", "-e", ["", "/core", "/tanstack", "/next", "/next/boot"]
   .map((entry) => `await import("@sheetbase-labs/sheetbase-multiplex${entry}");`).join("")], scratch);
-console.log("\npack smoke passed: all tarballs install from links and typecheck as a consumer.");
+console.log("\npack smoke passed: all tarballs install from links, typecheck and build as a consumer.");
 server.kill();
