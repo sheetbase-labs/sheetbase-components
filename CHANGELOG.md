@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+## [0.13.1] — 2027-01-01
+
+### Added
+
+- Every package is attached to the GitHub release and installs from its link with no account or token. The README lists the links.
+
 ## [0.13.0] — 2026-12-31
 
 ### Added
